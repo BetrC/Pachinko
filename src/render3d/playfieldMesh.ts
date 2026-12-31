@@ -377,7 +377,7 @@ export class PlayfieldMesh {
       const slotW = slot.xMax - slot.xMin - 0.56;
       const slotH = slot.yTop - slot.yFloor;
 
-      // 1. Frosted recessed top LED light bar (occupies upper ~20% of channel, exact D2 proportion!)
+      // 1. Frosted recessed top LED light bar right at the slot entrance (100% unobstructed!)
       const topLedMat = new THREE.MeshStandardMaterial({
         color: 0x3a3d45,
         emissive: new THREE.Color(0x000000),
@@ -386,11 +386,11 @@ export class PlayfieldMesh {
         metalness: 0.05,
         toneMapped: false,
       });
-      const topLedMesh = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.96, 1.45, 0.24), topLedMat);
-      topLedMesh.position.set(slot.xCenter, slot.yTop - 1.15, 0.26);
+      const topLedMesh = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.96, 1.12, 0.24), topLedMat);
+      topLedMesh.position.set(slot.xCenter, slot.yTop - 0.72, 0.26);
       this.group.add(topLedMesh);
 
-      // 2. Soft colored glow spill washing gently down onto the satin brushed-silver metal deck
+      // 2. Rich colored light wash flooding down the visible satin silver channel floor
       const glowWashMat = new THREE.MeshBasicMaterial({
         map: washGradTex,
         color: 0xffffff,
@@ -399,27 +399,28 @@ export class PlayfieldMesh {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const glowWash = new THREE.Mesh(new THREE.PlaneGeometry(slotW * 0.98, slotH * 0.65), glowWashMat);
-      glowWash.position.set(slot.xCenter, slot.yTop - 4.0, 0.21);
+      const glowWash = new THREE.Mesh(new THREE.PlaneGeometry(slotW * 0.98, slotH * 0.78), glowWashMat);
+      glowWash.position.set(slot.xCenter, slot.yTop - 3.9, 0.22);
       this.group.add(glowWash);
 
-      // 3. Crisp dark-charcoal silkscreened multiplier plate on the satin silver floor
+      // 3. Oversized high-contrast multiplier badge placed cleanly in the UNOBSTRUCTED upper-middle window!
       const numCanvas = document.createElement('canvas');
-      numCanvas.width = 160;
+      numCanvas.width = 224;
       numCanvas.height = 160;
       const numTex = new THREE.CanvasTexture(numCanvas);
       numTex.colorSpace = THREE.SRGBColorSpace;
       numTex.anisotropy = 8;
 
       const numMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(slotW * 0.92, slotW * 0.92),
+        new THREE.PlaneGeometry(slotW * 0.96, slotW * 0.68),
         new THREE.MeshBasicMaterial({
           map: numTex,
           transparent: true,
           depthWrite: false,
+          toneMapped: false,
         }),
       );
-      numMesh.position.set(slot.xCenter, slot.yFloor + 3.45, 0.22);
+      numMesh.position.set(slot.xCenter, slot.yTop - 2.65, 0.26);
       this.group.add(numMesh);
 
       this.slots.push({
@@ -877,24 +878,24 @@ export class PlayfieldMesh {
 
       if (lane.tier === 'rainbow') {
         const hue = (timeSec * 0.65 + i * 0.08) % 1;
-        TEMP_COLOR.setHSL(hue, 0.88, 0.62);
-        visual.topLedMat.color.copy(TEMP_COLOR);
+        TEMP_COLOR.setHSL(hue, 0.98, 0.54);
+        visual.topLedMat.color.copy(TEMP_COLOR).multiplyScalar(0.5);
         visual.topLedMat.emissive.copy(TEMP_COLOR);
-        visual.topLedMat.emissiveIntensity = (isWinner ? 3.1 : 2.1) * pulse;
+        visual.topLedMat.emissiveIntensity = (isWinner ? 2.6 : 2.0) * pulse;
         visual.glowWashMat.color.copy(TEMP_COLOR);
-        visual.glowWashMat.opacity = isWinner ? 0.72 : 0.42;
+        visual.glowWashMat.opacity = isWinner ? 0.85 : 0.58;
       } else if (lane.tier === 'gold') {
-        visual.topLedMat.color.setHex(0xffe680);
-        visual.topLedMat.emissive.setHex(0xffb703);
-        visual.topLedMat.emissiveIntensity = (isWinner ? 3.0 : 1.95) * pulse;
-        visual.glowWashMat.color.setHex(0xffcc4d);
-        visual.glowWashMat.opacity = isWinner ? 0.68 : 0.38;
+        visual.topLedMat.color.setHex(0x885500);
+        visual.topLedMat.emissive.setHex(0xffae00);
+        visual.topLedMat.emissiveIntensity = (isWinner ? 2.6 : 1.95) * pulse;
+        visual.glowWashMat.color.setHex(0xffb703);
+        visual.glowWashMat.opacity = isWinner ? 0.82 : 0.54;
       } else {
-        visual.topLedMat.color.setHex(0xff9e9e);
-        visual.topLedMat.emissive.setHex(0xff5964);
-        visual.topLedMat.emissiveIntensity = (isWinner ? 2.9 : 1.8) * pulse;
-        visual.glowWashMat.color.setHex(0xff6b7a);
-        visual.glowWashMat.opacity = isWinner ? 0.65 : 0.35;
+        visual.topLedMat.color.setHex(0x881428);
+        visual.topLedMat.emissive.setHex(0xff385c);
+        visual.topLedMat.emissiveIntensity = (isWinner ? 2.6 : 1.85) * pulse;
+        visual.glowWashMat.color.setHex(0xff4769);
+        visual.glowWashMat.opacity = isWinner ? 0.78 : 0.48;
       }
 
       this.updateSlotNumeral(visual, `×${lane.multiplier}`, lane.tier);
@@ -934,12 +935,24 @@ export class PlayfieldMesh {
     }
 
     visual.numMesh.visible = true;
-    // Crisp dark architectural silkscreen numeral directly on the satin brushed-silver floor (exact D2 look!)
-    ctx.fillStyle = tier === 'rainbow' ? '#16202a' : '#201e1c';
-    ctx.font = '900 66px "Segoe UI", "Arial", sans-serif';
+    // High-contrast recessed dark badge pill + blazing luminous multiplier numeral (100% readable at a glance!)
+    ctx.save();
+    ctx.fillStyle = 'rgba(14, 15, 18, 0.88)';
+    ctx.strokeStyle =
+      tier === 'rainbow' ? '#66e3ff' : tier === 'gold' ? '#ffd43b' : '#ff758f';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(14, 18, w - 28, h - 36, 26);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle =
+      tier === 'rainbow' ? '#a5f3fc' : tier === 'gold' ? '#ffe066' : '#ffd6e0';
+    ctx.font = text.length >= 3 ? '900 72px "Consolas", "Segoe UI", sans-serif' : '900 84px "Consolas", "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, h / 2);
+    ctx.fillText(text, w / 2, h / 2 + 2);
+    ctx.restore();
 
     visual.numTex.needsUpdate = true;
   }

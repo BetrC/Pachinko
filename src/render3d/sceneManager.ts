@@ -22,9 +22,10 @@ export type InteractiveHit =
   | { kind: 'payoutTray' }
   | { kind: 'basket' };
 
-// Scheme-1 full-frame low-angle first-person perspective with balanced top neon crown & bottom payout tray margins!
-const SEATED_CAM_POS = new THREE.Vector3(0.0, 50.8, 115.2);
-const SEATED_CAM_TARGET = new THREE.Vector3(0.0, -1.2, 5.1);
+// Scheme-1 full-frame low-angle first-person perspective:
+// Elevated slightly (+4.5°) so ALL 11 bottom multiplier channels & rolling balls are 100% unobstructed!
+const SEATED_CAM_POS = new THREE.Vector3(0.0, 58.5, 114.5);
+const SEATED_CAM_TARGET = new THREE.Vector3(0.0, -0.8, 4.3);
 
 // Higher overhead inspection angle
 const TOPDOWN_CAM_POS = new THREE.Vector3(0.0, 100.0, 48.0);
