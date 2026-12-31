@@ -1,4 +1,4 @@
-import { MACHINE_CONFIG } from '../config/machineConfig';
+import { BET_LADDER_TIERS, MACHINE_CONFIG } from '../config/machineConfig';
 import type { MachineSnapshot } from '../core/types';
 
 interface ControlOverlayProps {
@@ -41,11 +41,98 @@ export function ControlOverlay({
     snapshot.payoutTrayBalls === 0 &&
     snapshot.pendingPayoutBalls === 0;
   const canBuyPack = needsPack && snapshot.cashYen >= MACHINE_CONFIG.packPriceYen;
+  const canBuyAnytime = snapshot.cashYen >= MACHINE_CONFIG.packPriceYen;
   const canFeed = isWaiting && (snapshot.basketBalls > 0 || hasUncollectedRewards);
   const pullPercent = Math.round(snapshot.pullRatio * 100);
+  const currentBetDisplay = snapshot.activeBet > 0 ? snapshot.activeBet : snapshot.stagedBetBalls + snapshot.inFunnelBalls;
+  const activeTier = BET_LADDER_TIERS[Math.min(BET_LADDER_TIERS.length - 1, Math.max(0, snapshot.ladderLevel))];
+  const litMultipliers = snapshot.lanes.filter((l) => l.lit).map((l) => l.multiplier);
+  const maxLitMult = litMultipliers.length > 0 ? Math.max(...litMultipliers) : 12;
+  const recentHits = snapshot.stats.recentOutcomes.slice(0, 4);
 
   return (
     <>
+      {/* Desktop Option B — Sleek Translucent Studio Cockpit Side Telemetry Panels (>= 1180px widescreen only) */}
+      <aside className="desk-wing desk-wing-left" aria-label="经济与快捷放珠面板">
+        <div className="wing-head">
+          <span className="wing-brand">PACHINKO 01 · 经济面板</span>
+          <span className={`wing-combo ${snapshot.stats.currentCombo >= 2 ? 'wing-combo-hot' : ''}`}>
+            ● {snapshot.stats.currentCombo >= 1 ? `连中 ×${snapshot.stats.currentCombo}` : '待机中'}
+          </span>
+        </div>
+
+        <div className="wing-kpi-grid">
+          <div className="wing-kpi">
+            <span>已有珠篮</span>
+            <strong>{snapshot.basketBalls}</strong>
+          </div>
+          <div className="wing-kpi wing-kpi-bet">
+            <span>本局投珠</span>
+            <strong>{currentBetDisplay < 10 ? `0${currentBetDisplay}` : currentBetDisplay}</strong>
+          </div>
+        </div>
+
+        <div className="wing-sub-row">
+          <span>现金余额 <b>¥{snapshot.cashYen}</b></span>
+          <span className={snapshot.netProfitYen >= 0 ? 'wing-pos' : 'wing-neg'}>
+            盈亏 {snapshot.netProfitYen >= 0 ? '+' : '-'}¥{Math.abs(snapshot.netProfitYen).toFixed(0)}
+          </span>
+        </div>
+
+        <div className="wing-action-label">快捷放珠 / 购珠</div>
+        <div className="wing-btn-grid">
+          <button type="button" className="wing-btn" disabled={!canFeed} onClick={onFeedOne}>
+            +1 珠
+          </button>
+          <button type="button" className="wing-btn wing-btn-amber" disabled={!canFeed} onClick={onFeedFive}>
+            +5 连投
+          </button>
+          <button type="button" className="wing-btn wing-btn-green" disabled={!canBuyAnytime} onClick={onBuyPack}>
+            ¥{MACHINE_CONFIG.packPriceYen}换{MACHINE_CONFIG.packBallCount}
+          </button>
+        </div>
+
+        {hasUncollectedRewards && (
+          <button type="button" className="wing-collect-cta" onClick={onCollectPayout}>
+            ✨ 收取下盘 +{snapshot.payoutTrayBalls} 奖励珠
+          </button>
+        )}
+      </aside>
+
+      <aside className="desk-wing desk-wing-right" aria-label="倍率阶梯与战绩播报">
+        <div className="wing-head">
+          <span className="wing-brand wing-brand-cyan">倍率阶梯 · 战绩播报</span>
+          <span className="wing-rounds">{snapshot.stats.totalRounds} 局</span>
+        </div>
+
+        <div className="wing-tier-pill">
+          <span>当前亮 {activeTier.litLaneCount} 道</span>
+          <strong>最高 ×{maxLitMult}</strong>
+        </div>
+
+        <div className="wing-log-list">
+          {recentHits.length === 0 ? (
+            <div className="wing-log-empty">放珠并拍「开始」开打，战绩实时记录于此</div>
+          ) : (
+            recentHits.map((o) => (
+              <div key={o.roundId} className="wing-log-row">
+                <span>
+                  #{o.roundId} 投 {o.bet} 珠 · {o.won ? `落 ×${o.multiplier} 道` : '未中'}
+                </span>
+                <b className={o.won ? 'wing-pos' : 'wing-miss'}>
+                  {o.won ? `+${o.payout} 珠` : `-${o.bet} 珠`}
+                </b>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="wing-foot-meta">
+          <span>最高单局 <b>{snapshot.stats.bestSinglePayout} 珠</b></span>
+          <span>峰值存珠 <b>{snapshot.stats.peakBasketBalls}</b></span>
+        </div>
+      </aside>
+
       {/* Desktop bottom guide pill (hidden on compact portrait mobile where Mobile Dock takes over) */}
       <div
         className={`guide-bar ${snapshot.pendingPayoutBalls > 0 || hasUncollectedRewards ? 'guide-win' : ''}`}

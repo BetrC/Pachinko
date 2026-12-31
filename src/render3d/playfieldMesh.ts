@@ -70,8 +70,8 @@ export class PlayfieldMesh {
   private readonly pinFlashIntensity: Float32Array;
   private readonly slots: SlotVisual[] = [];
   private readonly sideLedMats: THREE.MeshStandardMaterial[] = [];
-  private readonly neonLeftSegs: Array<THREE.MeshStandardMaterial | null> = [null, null, null, null];
-  private readonly neonRightSegs: Array<THREE.MeshStandardMaterial | null> = [null, null, null, null];
+  private readonly neonLeftSegs: Array<THREE.MeshStandardMaterial | null> = [null, null, null, null, null, null];
+  private readonly neonRightSegs: Array<THREE.MeshStandardMaterial | null> = [null, null, null, null, null, null];
   private readonly neonFrontMats: THREE.MeshStandardMaterial[] = [];
   private neonTopCrownMat: THREE.MeshStandardMaterial | null = null;
   private neonTrayGlowMat: THREE.MeshStandardMaterial | null = null;
@@ -184,10 +184,10 @@ export class PlayfieldMesh {
 
         if (obj.name.startsWith('NeonLeft_')) {
           const idx = Number(obj.name.slice('NeonLeft_'.length));
-          if (idx >= 0 && idx < 4) this.neonLeftSegs[idx] = cloned;
+          if (idx >= 0 && idx < 6) this.neonLeftSegs[idx] = cloned;
         } else if (obj.name.startsWith('NeonRight_')) {
           const idx = Number(obj.name.slice('NeonRight_'.length));
-          if (idx >= 0 && idx < 4) this.neonRightSegs[idx] = cloned;
+          if (idx >= 0 && idx < 6) this.neonRightSegs[idx] = cloned;
         } else if (obj.name === 'NeonTopCrown') {
           this.neonTopCrownMat = cloned;
         } else if (obj.name === 'NeonTrayGlow') {
@@ -539,18 +539,20 @@ export class PlayfieldMesh {
     const segColor = new THREE.Color();
     let ambientStrength = 1.0;
 
+    const segCount = this.neonLeftSegs.length;
+
     if (state.isPayoutActive) {
-      // Fever Rainbow Waterfall across the entire cabinet perimeter (deeply saturated vibrant neon!)
+      // Fever Rainbow Waterfall across the entire tall cabinet perimeter (floor -> playfield -> upright tower -> crown!)
       ambientStrength = 2.6;
       const isRainbow = state.payoutTier === 'rainbow' || state.payoutTier === 'gold' || state.combo >= 2;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < segCount; i++) {
         if (isRainbow) {
-          segColor.setHSL((timeSec * 0.95 - i * 0.16 + 1) % 1, 1.0, 0.48);
+          segColor.setHSL((timeSec * 0.95 - i * 0.12 + 1) % 1, 1.0, 0.48);
         } else {
-          const strobe = 0.78 + 0.22 * Math.sin(timeSec * 22 + i * 1.1);
+          const strobe = 0.78 + 0.22 * Math.sin(timeSec * 22 + i * 0.95);
           segColor.setHex(0xff9f0a).multiplyScalar(strobe);
         }
-        const inten = 1.95 + 0.35 * Math.sin(timeSec * 18 - i * 0.9);
+        const inten = 1.95 + 0.35 * Math.sin(timeSec * 18 - i * 0.8);
         applyMat(this.neonLeftSegs[i], segColor, inten);
         applyMat(this.neonRightSegs[i], segColor, inten);
       }
@@ -563,12 +565,12 @@ export class PlayfieldMesh {
       for (const fm of this.neonFrontMats) applyMat(fm, this.neonDominantColor, 1.95);
       applyMat(this.neonTrayGlowMat, new THREE.Color(0xffb703), 2.15);
     } else if (state.phase === 'BET_SPINNING') {
-      // High-energy symmetric chase sweep racing upward on both sides
+      // High-energy symmetric chase sweep racing upward all the way up the tall tower
       ambientStrength = 1.85;
-      const chasePos = (timeSec * 9.5) % 4;
-      for (let i = 0; i < 4; i++) {
-        const dist = Math.min(Math.abs(i - chasePos), 4 - Math.abs(i - chasePos));
-        const boost = Math.max(0, 1 - dist * 0.85);
+      const chasePos = (timeSec * 11.5) % segCount;
+      for (let i = 0; i < segCount; i++) {
+        const dist = Math.min(Math.abs(i - chasePos), segCount - Math.abs(i - chasePos));
+        const boost = Math.max(0, 1 - dist * 0.72);
         segColor.setHex(boost > 0.45 ? 0xff9f1c : 0xe64980);
         const inten = 1.25 + boost * 2.1;
         applyMat(this.neonLeftSegs[i], segColor, inten);
@@ -579,18 +581,18 @@ export class PlayfieldMesh {
       for (const fm of this.neonFrontMats) applyMat(fm, this.neonDominantColor, 1.7);
       applyMat(this.neonTrayGlowMat, this.neonDominantColor, 1.4);
     } else if (state.phase === 'READY_TO_LAUNCH' || state.isPulling) {
-      // Live Spring Tension Power-Bar: fills segments 0->3 and shifts Cyan -> Amber -> Blazing Red-Orange!
+      // Live Spring Tension Power-Bar: fills segments 0->5 from console up to the tall crown!
       const p = state.isPulling ? state.pullRatio : 0.15 + 0.1 * Math.sin(timeSec * 4.5);
       const hue = THREE.MathUtils.lerp(0.53, 0.03, Math.pow(p, 0.85));
       this.neonDominantColor.setHSL(hue, 0.92, 0.54);
       ambientStrength = 1.25 + p * 1.15;
 
-      for (let i = 0; i < 4; i++) {
-        const segThreshold = i * 0.24;
-        const fill = THREE.MathUtils.clamp((p - segThreshold) / 0.26, 0, 1);
-        const segHue = THREE.MathUtils.lerp(0.54, 0.02, Math.min(1, i * 0.28 + p * 0.35));
+      for (let i = 0; i < segCount; i++) {
+        const segThreshold = i / segCount;
+        const fill = THREE.MathUtils.clamp((p - segThreshold) / (1 / segCount + 0.06), 0, 1);
+        const segHue = THREE.MathUtils.lerp(0.54, 0.02, Math.min(1, (i / segCount) * 0.85 + p * 0.25));
         segColor.setHSL(segHue, 0.92, 0.54);
-        const inten = state.isPulling ? 0.85 + fill * 2.25 : 1.45 + 0.35 * Math.sin(timeSec * 4 - i * 0.5);
+        const inten = state.isPulling ? 0.85 + fill * 2.25 : 1.45 + 0.35 * Math.sin(timeSec * 4 - i * 0.45);
         applyMat(this.neonLeftSegs[i], segColor, inten);
         applyMat(this.neonRightSegs[i], segColor, inten);
       }
@@ -605,8 +607,8 @@ export class PlayfieldMesh {
       this.neonDominantColor.setHex(state.slowMoActive ? 0xff6b6b : 0x38bdf8);
       ambientStrength = state.slowMoActive ? 2.0 : 1.35;
 
-      for (let i = 0; i < 4; i++) {
-        const wave = 0.65 + 0.35 * Math.sin(timeSec * (state.slowMoActive ? 18 : 6.0) + i * 0.85);
+      for (let i = 0; i < segCount; i++) {
+        const wave = 0.65 + 0.35 * Math.sin(timeSec * (state.slowMoActive ? 18 : 6.0) + i * 0.7);
         segColor.copy(this.neonDominantColor);
         applyMat(this.neonLeftSegs[i], segColor, (1.45 + pulse * 0.95) * wave);
         applyMat(this.neonRightSegs[i], segColor, (1.45 + pulse * 0.95) * wave);
@@ -625,19 +627,19 @@ export class PlayfieldMesh {
       }
       ambientStrength = 1.45 + lvl * 0.14;
 
-      for (let i = 0; i < 4; i++) {
-        const segNorm = i / 3;
+      for (let i = 0; i < segCount; i++) {
+        const segNorm = i / (segCount - 1);
         const waveDist = this.neonFeedWave >= 0 ? Math.abs(segNorm - this.neonFeedWave) : 99;
-        const waveHit = Math.max(0, 1 - waveDist * 3.2);
+        const waveHit = Math.max(0, 1 - waveDist * 3.4);
         if (isMax) {
-          segColor.setHSL((timeSec * 0.55 - i * 0.12 + 1) % 1, 0.92, 0.58);
+          segColor.setHSL((timeSec * 0.55 - i * 0.09 + 1) % 1, 0.92, 0.58);
         } else {
           segColor.copy(this.neonDominantColor);
         }
         if (waveHit > 0.05) {
           segColor.lerp(new THREE.Color(0x99f6ff), waveHit * 0.85);
         }
-        const inten = 1.65 + 0.25 * Math.sin(timeSec * 4.2 - i * 0.6) + waveHit * 2.1;
+        const inten = 1.65 + 0.25 * Math.sin(timeSec * 4.2 - i * 0.5) + waveHit * 2.1;
         applyMat(this.neonLeftSegs[i], segColor, inten);
         applyMat(this.neonRightSegs[i], segColor, inten);
       }
@@ -650,21 +652,22 @@ export class PlayfieldMesh {
         state.hasUncollectedRewards ? 2.4 : 1.35,
       );
     } else {
-      // Calm architectural standby gradient using saturated jewel waypoints (ZERO muddy RGB grey midpoint!)
-      const breathe = 0.84 + 0.16 * Math.sin(timeSec * 1.9);
-      const idleWaypoints = [0xff6a1a, 0xff477e, 0x5b6cff, 0x00d2ff];
+      // Signature V3 Full-Height Jewel-Tone Arcade Gradient:
+      // Warm Amber-Gold front/lower -> Electric Cyan upper playfield -> Vibrant Magenta-Pink tall tower & crown!
+      const breathe = 0.85 + 0.15 * Math.sin(timeSec * 1.9);
+      const idleWaypoints = [0xff7b14, 0xffaa26, 0x00d2ff, 0x26b5ff, 0xff3b9a, 0xff2680];
       const amber = new THREE.Color(idleWaypoints[0]);
-      const iceCyan = new THREE.Color(idleWaypoints[3]);
-      this.neonDominantColor.setHex(idleWaypoints[1]).lerp(iceCyan, 0.45 + 0.25 * Math.sin(timeSec * 0.65));
-      ambientStrength = 1.35 * breathe;
+      const pinkCrown = new THREE.Color(idleWaypoints[5]);
+      this.neonDominantColor.setHex(idleWaypoints[2]).lerp(pinkCrown, 0.45 + 0.25 * Math.sin(timeSec * 0.65));
+      ambientStrength = 1.42 * breathe;
 
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < segCount; i++) {
         segColor.setHex(idleWaypoints[i]);
-        const inten = (1.72 + 0.24 * Math.sin(timeSec * 2.2 - i * 0.65)) * breathe;
+        const inten = (1.72 + 0.24 * Math.sin(timeSec * 2.2 - i * 0.55)) * breathe;
         applyMat(this.neonLeftSegs[i], segColor, inten);
         applyMat(this.neonRightSegs[i], segColor, inten);
       }
-      applyMat(this.neonTopCrownMat, iceCyan, 1.85 * breathe);
+      applyMat(this.neonTopCrownMat, pinkCrown, 1.9 * breathe);
       for (const fm of this.neonFrontMats) applyMat(fm, amber, 1.82 * breathe);
       applyMat(
         this.neonTrayGlowMat,

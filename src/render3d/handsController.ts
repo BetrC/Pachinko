@@ -59,20 +59,20 @@ export class HandsController {
   private readonly steelMat: THREE.MeshPhysicalMaterial;
   private readonly ceramicMat: THREE.MeshPhysicalMaterial;
 
-  // Spatial anchors in board-space (aligned 1:1 with BasketAndTray & PlayfieldMesh!)
-  private readonly desktopLeftIdlePos = new THREE.Vector3(-25.8, -44.2, 4.0);
-  private readonly portraitLeftIdlePos = new THREE.Vector3(-23.2, -42.4, 3.8);
-  private readonly leftIdlePos = new THREE.Vector3(-25.8, -44.2, 4.0);
-  private readonly leftBasketPickPos = new THREE.Vector3(-19.8, -29.8, 4.1);
-  private readonly leftFeederDropPos = new THREE.Vector3(-8.2, -29.4, 5.95);
-  private readonly leftTrayScoopPos = new THREE.Vector3(-0.6, -37.2, 1.45);
-  private readonly leftBasketPourPos = new THREE.Vector3(-19.6, -29.8, 6.2);
+  // Spatial anchors in V3 40cm board-space (aligned 1:1 with BasketAndTray & PlayfieldMesh!)
+  private readonly desktopLeftIdlePos = new THREE.Vector3(-19.2, -46.8, 3.2);
+  private readonly portraitLeftIdlePos = new THREE.Vector3(-17.8, -46.2, 3.2);
+  private readonly leftIdlePos = new THREE.Vector3(-19.2, -46.8, 3.2);
+  private readonly leftBasketPickPos = new THREE.Vector3(-15.0, -35.8, 4.1);
+  private readonly leftFeederDropPos = new THREE.Vector3(-6.8, -35.2, 5.9);
+  private readonly leftTrayScoopPos = new THREE.Vector3(-0.6, -42.8, 1.45);
+  private readonly leftBasketPourPos = new THREE.Vector3(-14.8, -35.8, 6.2);
 
-  private readonly desktopRightIdlePos = new THREE.Vector3(26.8, -46.2, 2.9);
-  private readonly portraitRightIdlePos = new THREE.Vector3(24.2, -43.6, 2.8);
-  private readonly rightIdlePos = new THREE.Vector3(26.8, -46.2, 2.9);
-  private readonly rightStartHoverPos = new THREE.Vector3(14.1, -29.7, 6.3);
-  private readonly rightStartPressPos = new THREE.Vector3(14.1, -29.7, 5.05);
+  private readonly desktopRightIdlePos = new THREE.Vector3(20.4, -48.2, 2.6);
+  private readonly portraitRightIdlePos = new THREE.Vector3(19.0, -47.4, 2.6);
+  private readonly rightIdlePos = new THREE.Vector3(20.4, -48.2, 2.6);
+  private readonly rightStartHoverPos = new THREE.Vector3(13.8, -35.5, 6.2);
+  private readonly rightStartPressPos = new THREE.Vector3(13.8, -35.5, 5.0);
   private readonly plungerRestKnobPos: THREE.Vector3;
 
   private leftAction: LeftAction = { kind: 'idle' };

@@ -22,14 +22,15 @@ export type InteractiveHit =
   | { kind: 'payoutTray' }
   | { kind: 'basket' };
 
-// Scheme-1 full-frame low-angle first-person perspective:
-// Elevated slightly (+4.5°) so ALL 11 bottom multiplier channels & rolling balls are 100% unobstructed!
-const SEATED_CAM_POS = new THREE.Vector3(0.0, 58.5, 114.5);
-const SEATED_CAM_TARGET = new THREE.Vector3(0.0, -0.8, 4.3);
+// V3 Tall Slim Upright Cabinet — Desktop 16:9 Cinematic Seated Studio Perspective:
+// Shows the ENTIRE upright cabinet (top neon crown -> 18.2cm LED tower -> 56cm playfield ->
+// copper front deck -> protruding payout dish -> hands) flanked by studio desk props!
+const SEATED_CAM_POS = new THREE.Vector3(0.0, 74.0, 126.0);
+const SEATED_CAM_TARGET = new THREE.Vector3(0.0, 5.2, 4.0);
 
 // Higher overhead inspection angle
-const TOPDOWN_CAM_POS = new THREE.Vector3(0.0, 100.0, 48.0);
-const TOPDOWN_CAM_TARGET = new THREE.Vector3(0.0, -2.0, 5.5);
+const TOPDOWN_CAM_POS = new THREE.Vector3(0.0, 118.0, 56.0);
+const TOPDOWN_CAM_TARGET = new THREE.Vector3(0.0, 1.0, 5.0);
 
 export class SceneManager {
   public readonly renderer: THREE.WebGLRenderer;
@@ -46,6 +47,7 @@ export class SceneManager {
   private readonly glassMat: THREE.MeshPhysicalMaterial;
   private readonly glassMesh: THREE.Mesh;
   private readonly envTex: THREE.Texture;
+  private readonly studioCockpitGroup = new THREE.Group();
   private neonDeskLightLeft!: THREE.PointLight;
   private neonDeskLightRight!: THREE.PointLight;
   private readonly raycaster = new THREE.Raycaster();
@@ -62,21 +64,21 @@ export class SceneManager {
   private dramaticZoom = 0;
   private dramaticTargetOffset = new THREE.Vector3();
 
-  // Key 3D hull points of the full cabinet + plunger + protruding payout dish (in board-space)
+  // Key 3D hull points of the V3 tall slim upright cabinet (40x56cm + 18.2cm upright tower + plunger + payout dish)
   private readonly machineHullBoardPoints: THREE.Vector3[] = [
-    new THREE.Vector3(-30.6, 33.6, 12.2),
-    new THREE.Vector3(30.6, 33.6, 12.2),
-    new THREE.Vector3(-30.6, 24.0, 9.8),
-    new THREE.Vector3(30.6, 24.0, 9.8),
-    new THREE.Vector3(-30.6, -34.2, 5.6),
-    new THREE.Vector3(30.6, -34.2, 5.6),
-    new THREE.Vector3(-30.0, -34.2, -7.8),
-    new THREE.Vector3(30.0, -34.2, -7.8),
-    new THREE.Vector3(29.8, -42.5, 1.8),
-    new THREE.Vector3(-12.2, -45.2, 1.4),
-    new THREE.Vector3(12.2, -45.2, 1.4),
-    new THREE.Vector3(-23.0, -47.2, 3.2),
-    new THREE.Vector3(23.5, -47.2, 3.0),
+    new THREE.Vector3(-23.0, 34.2, 25.2),
+    new THREE.Vector3(23.0, 34.2, 25.2),
+    new THREE.Vector3(-23.0, 28.5, 6.2),
+    new THREE.Vector3(23.0, 28.5, 6.2),
+    new THREE.Vector3(-23.0, -36.8, 4.2),
+    new THREE.Vector3(23.0, -36.8, 4.2),
+    new THREE.Vector3(-22.5, -36.8, -7.2),
+    new THREE.Vector3(22.5, -36.8, -7.2),
+    new THREE.Vector3(21.2, -44.2, 1.5),
+    new THREE.Vector3(-9.4, -44.2, 1.2),
+    new THREE.Vector3(9.4, -44.2, 1.2),
+    new THREE.Vector3(-19.5, -46.8, 2.8),
+    new THREE.Vector3(20.5, -46.8, 2.5),
   ];
   private readonly tmpHullWorld = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
@@ -137,10 +139,10 @@ export class SceneManager {
     this.machineGroup.add(this.hands.group);
     this.machineGroup.add(this.juice.group);
 
-    // Sloped crystal anti-glare acrylic hood following the CNC white side cheeks cleanly
+    // Sloped crystal anti-glare acrylic hood following the V3 56cm tall side cheeks cleanly
     const boardW = layout.rightOuterWallX - layout.leftWallX + 0.4;
-    const glassSlopeLen = Math.hypot(layout.topApexY - layout.bottomY + 0.6, 7.0);
-    const glassSlopeAngle = Math.atan2(7.0, layout.topApexY - layout.bottomY + 0.6);
+    const glassSlopeLen = Math.hypot(layout.topApexY - layout.bottomY + 0.6, 2.4);
+    const glassSlopeAngle = Math.atan2(2.4, layout.topApexY - layout.bottomY + 0.6);
     this.glassMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       transparent: true,
@@ -154,7 +156,7 @@ export class SceneManager {
       depthWrite: false,
     });
     this.glassMesh = new THREE.Mesh(new THREE.PlaneGeometry(boardW, glassSlopeLen), this.glassMat);
-    this.glassMesh.position.set(0, 0.2, 6.65);
+    this.glassMesh.position.set(0, 0.2, 4.35);
     this.glassMesh.rotation.x = glassSlopeAngle;
     this.machineGroup.add(this.glassMesh);
 
@@ -181,66 +183,236 @@ export class SceneManager {
   }
 
   private buildStudioStageAndLights(): void {
-    const deskMat = new THREE.MeshStandardMaterial({
-      color: 0x0a0908,
-      roughness: 0.96,
-      metalness: 0.0,
-      envMapIntensity: 0.06,
+    // Rich satin dark architectural tabletop that catches soft neon & keylight reflections
+    const deskMat = new THREE.MeshPhysicalMaterial({
+      color: 0x110f0d,
+      roughness: 0.42,
+      metalness: 0.14,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.26,
+      envMapIntensity: 0.22,
     });
-    const desk = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), deskMat);
+    const desk = new THREE.Mesh(new THREE.PlaneGeometry(300, 280), deskMat);
     desk.rotation.x = -Math.PI / 2;
     desk.position.set(0, -13.5, 8);
     desk.receiveShadow = true;
     this.scene.add(desk);
 
-    const ambient = new THREE.HemisphereLight(0xffe9cc, 0x100c09, 0.26);
+    // Desktop Option B — Industrial Studio Cockpit Environment (desk mat, spare steel-ball caddy, brushed coaster, back neon walls)
+    this.buildDesktopCockpitProps();
+    this.scene.add(this.studioCockpitGroup);
+
+    const ambient = new THREE.HemisphereLight(0xffe9cc, 0x120e0b, 0.28);
     this.scene.add(ambient);
 
-    const keySpot = new THREE.SpotLight(0xffe6c2, 2.85, 230, Math.PI * 0.28, 0.62, 0);
-    keySpot.position.set(28, 48, 40);
-    keySpot.target.position.set(-2, -2.5, 2);
+    const keySpot = new THREE.SpotLight(0xffe6c2, 2.95, 240, Math.PI * 0.30, 0.62, 0);
+    keySpot.position.set(28, 56, 46);
+    keySpot.target.position.set(-2, -1.0, 2);
     keySpot.castShadow = true;
     const shadowRes = this.isMobileDevice ? 2048 : 4096;
     keySpot.shadow.mapSize.set(shadowRes, shadowRes);
     keySpot.shadow.camera.near = 18;
-    keySpot.shadow.camera.far = 165;
+    keySpot.shadow.camera.far = 175;
     keySpot.shadow.bias = -0.00018;
     keySpot.shadow.normalBias = 0.04;
     keySpot.shadow.radius = 2.0;
     this.scene.add(keySpot);
     this.scene.add(keySpot.target);
 
-    const canopyAreaLight = new THREE.RectAreaLight(0xffd89c, 1.75, 32, 4.0);
-    canopyAreaLight.position.set(0, 10.6, -19.5);
-    canopyAreaLight.lookAt(0, -2.0, 4.0);
+    const canopyAreaLight = new THREE.RectAreaLight(0xffd89c, 1.85, 30, 4.0);
+    canopyAreaLight.position.set(0, 14.5, -24.5);
+    canopyAreaLight.lookAt(0, -1.0, 4.0);
     this.scene.add(canopyAreaLight);
 
-    const consoleSoftbox = new THREE.RectAreaLight(0xffe3bd, 1.38, 52, 7.2);
-    consoleSoftbox.position.set(0, 26.0, 36.0);
-    consoleSoftbox.lookAt(0, -4.5, 28.0);
+    const consoleSoftbox = new THREE.RectAreaLight(0xffe3bd, 1.42, 46, 7.2);
+    consoleSoftbox.position.set(0, 26.0, 42.0);
+    consoleSoftbox.lookAt(0, -4.5, 34.0);
     this.scene.add(consoleSoftbox);
 
     // Focused warm fills for both the left stock basket AND the protruding lower payout basin
     const hopperFill = new THREE.PointLight(0xffcc66, 15, 30, 1.6);
-    hopperFill.position.set(-18.4, 6.2, 29.0);
+    hopperFill.position.set(-14.8, 5.2, 34.5);
     this.scene.add(hopperFill);
 
     const payoutTrayFill = new THREE.PointLight(0xffe6b8, 12, 28, 1.5);
-    payoutTrayFill.position.set(0.8, 3.0, 36.8);
+    payoutTrayFill.position.set(0.0, 2.2, 42.5);
     this.scene.add(payoutTrayFill);
 
-    const rimLight = new THREE.DirectionalLight(0xdce6f5, 0.36);
+    const rimLight = new THREE.DirectionalLight(0xdce6f5, 0.38);
     rimLight.position.set(-38, 36, -24);
     this.scene.add(rimLight);
 
-    // Subtle dynamic neon floor-bounce lights flanking the cabinet on the dark studio desk!
-    this.neonDeskLightLeft = new THREE.PointLight(0xff923b, 14, 58, 1.7);
-    this.neonDeskLightLeft.position.set(-34, -4.5, 14);
+    // Dynamic neon floor-bounce lights flanking the cabinet on the reflective studio desk!
+    this.neonDeskLightLeft = new THREE.PointLight(0x22d3ee, 18, 68, 1.6);
+    this.neonDeskLightLeft.position.set(-32, -4.5, 14);
     this.scene.add(this.neonDeskLightLeft);
 
-    this.neonDeskLightRight = new THREE.PointLight(0x52c8ff, 14, 58, 1.7);
-    this.neonDeskLightRight.position.set(34, -4.5, 14);
+    this.neonDeskLightRight = new THREE.PointLight(0xff3b9a, 18, 68, 1.6);
+    this.neonDeskLightRight.position.set(32, -4.5, 14);
     this.scene.add(this.neonDeskLightRight);
+  }
+
+  /**
+   * Desktop Option B tactile studio desk props (shown cleanly on widescreen desktop; hidden on portrait phones):
+   * - Matte charcoal architectural desk pad with subtle edge glow
+   * - Left transparent amber acrylic spare steel-ball caddy brimming with chrome balls
+   * - Right minimalist brushed-aluminum coin/token dish
+   * - Atmospheric dark rear studio wall with subtle cyan & magenta vertical light strips
+   */
+  private buildDesktopCockpitProps(): void {
+    const deskY = -13.5;
+
+    // 1. Matte dark walnut/slate studio desk mat
+    const matPad = new THREE.MeshStandardMaterial({
+      color: 0x171412,
+      roughness: 0.62,
+      metalness: 0.05,
+      envMapIntensity: 0.16,
+    });
+    const deskPad = new THREE.Mesh(new THREE.BoxGeometry(132, 0.4, 96), matPad);
+    deskPad.position.set(0, deskY + 0.2, 6);
+    deskPad.receiveShadow = true;
+    this.studioCockpitGroup.add(deskPad);
+
+    // Subtle desk front edge neon accents flanking the machine
+    const cyanBarMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, toneMapped: false });
+    const pinkBarMat = new THREE.MeshBasicMaterial({ color: 0xf43f8e, toneMapped: false });
+    const leftEdgeBar = new THREE.Mesh(new THREE.BoxGeometry(34, 0.18, 0.22), cyanBarMat);
+    leftEdgeBar.position.set(-45, deskY + 0.44, 53.7);
+    this.studioCockpitGroup.add(leftEdgeBar);
+    const rightEdgeBar = new THREE.Mesh(new THREE.BoxGeometry(34, 0.18, 0.22), pinkBarMat);
+    rightEdgeBar.position.set(45, deskY + 0.44, 53.7);
+    this.studioCockpitGroup.add(rightEdgeBar);
+
+    // 2. Left Tactile Amber Acrylic Spare Steel-Ball Caddy (real instanced chrome balls!)
+    const caddyX = -35.5;
+    const caddyZ = 22.0;
+    const obsMat = new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.35, metalness: 0.4 });
+    const amberGlassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf6b922,
+      roughness: 0.1,
+      metalness: 0.0,
+      clearcoat: 0.9,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+
+    const caddyBase = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.7, 13.8), obsMat);
+    caddyBase.position.set(caddyX, deskY + 0.75, caddyZ);
+    caddyBase.receiveShadow = true;
+    caddyBase.castShadow = true;
+    this.studioCockpitGroup.add(caddyBase);
+
+    const wallDefs: Array<[number, number, number, number, number]> = [
+      [12.4, 5.4, 0.3, 0, 6.8],
+      [12.4, 5.4, 0.3, 0, -6.8],
+      [0.3, 5.4, 13.8, -6.1, 0],
+      [0.3, 5.4, 13.8, 6.1, 0],
+    ];
+    for (const [w, h, d, ox, oz] of wallDefs) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), amberGlassMat);
+      wall.position.set(caddyX + ox, deskY + 3.4, caddyZ + oz);
+      this.studioCockpitGroup.add(wall);
+    }
+
+    const spareBallGeo = new THREE.SphereGeometry(0.84, 18, 14);
+    const spareBallMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf4f7fb,
+      metalness: 1.0,
+      roughness: 0.05,
+      clearcoat: 0.4,
+      envMapIntensity: 2.1,
+    });
+    const ballPts: THREE.Vector3[] = [];
+    for (let lyr = 0; lyr < 2; lyr++) {
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 5; c++) {
+          ballPts.push(
+            new THREE.Vector3(
+              caddyX - 3.7 + c * 1.85 + (lyr ? 0.35 : 0),
+              deskY + 1.92 + lyr * 1.48,
+              caddyZ - 4.7 + r * 1.88 + (lyr ? 0.3 : 0),
+            ),
+          );
+        }
+      }
+    }
+    const spareInst = new THREE.InstancedMesh(spareBallGeo, spareBallMat, ballPts.length);
+    spareInst.castShadow = true;
+    const mat4 = new THREE.Matrix4();
+    ballPts.forEach((p, i) => {
+      mat4.makeTranslation(p.x, p.y, p.z);
+      spareInst.setMatrixAt(i, mat4);
+    });
+    spareInst.instanceMatrix.needsUpdate = true;
+    this.studioCockpitGroup.add(spareInst);
+
+    const caddyPool = new THREE.PointLight(0xffcf70, 14, 34, 1.5);
+    caddyPool.position.set(caddyX, deskY + 14, caddyZ + 4);
+    this.studioCockpitGroup.add(caddyPool);
+
+    // 3. Right Minimalist Brushed-Aluminum Coaster Dish
+    const dishX = 35.5;
+    const dishZ = 24.5;
+    const alumMat = new THREE.MeshStandardMaterial({
+      color: 0xc2c7d0,
+      metalness: 0.88,
+      roughness: 0.24,
+      envMapIntensity: 1.5,
+    });
+    const dishBase = new THREE.Mesh(new THREE.CylinderGeometry(5.4, 5.8, 0.8, 40), obsMat);
+    dishBase.position.set(dishX, deskY + 0.8, dishZ);
+    dishBase.castShadow = true;
+    dishBase.receiveShadow = true;
+    this.studioCockpitGroup.add(dishBase);
+
+    const dishRim = new THREE.Mesh(new THREE.TorusGeometry(5.45, 0.32, 14, 48), alumMat);
+    dishRim.rotation.x = Math.PI / 2;
+    dishRim.position.set(dishX, deskY + 1.25, dishZ);
+    this.studioCockpitGroup.add(dishRim);
+
+    // 4 gleaming chrome steel balls resting naturally inside the right brushed-aluminum studio dish
+    const dishBallOffsets: Array<[number, number]> = [
+      [-1.3, -0.7],
+      [0.6, -1.1],
+      [-0.2, 0.9],
+      [1.7, 0.5],
+    ];
+    for (const [ox, oz] of dishBallOffsets) {
+      const db = new THREE.Mesh(spareBallGeo, spareBallMat);
+      db.position.set(dishX + ox, deskY + 1.98, dishZ + oz);
+      db.castShadow = true;
+      this.studioCockpitGroup.add(db);
+    }
+
+    const dishPool = new THREE.PointLight(0xffb5d8, 12, 32, 1.5);
+    dishPool.position.set(dishX, deskY + 13, dishZ + 4);
+    this.studioCockpitGroup.add(dishPool);
+
+    // 4. Atmospheric Dark Studio Back Wall + Vertical Cyan / Magenta Accent Strips
+    const backWallMat = new THREE.MeshStandardMaterial({
+      color: 0x0c0a0e,
+      roughness: 0.78,
+      metalness: 0.05,
+    });
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(260, 140), backWallMat);
+    backWall.position.set(0, 42, -52);
+    this.studioCockpitGroup.add(backWall);
+
+    const wallStripL = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 108, 0.5),
+      new THREE.MeshBasicMaterial({ color: 0x16a8d6, toneMapped: false }),
+    );
+    wallStripL.position.set(-56, 36, -51.4);
+    this.studioCockpitGroup.add(wallStripL);
+
+    const wallStripR = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 108, 0.5),
+      new THREE.MeshBasicMaterial({ color: 0xd62472, toneMapped: false }),
+    );
+    wallStripR.position.set(56, 36, -51.4);
+    this.studioCockpitGroup.add(wallStripR);
   }
 
   public setNeonDeskGlow(color: THREE.Color, strength: number): void {
@@ -336,13 +508,12 @@ export class SceneManager {
 
     this.machineGroup.updateMatrixWorld(true);
 
-    // Smoothly elevate pitch as viewport narrows into portrait so the tall machine fills the screen
-    // while keeping the 26°-tilted headboard LED large, crisp & dramatic!
+    // Smoothly adjust pitch for tall upright V3 cabinet on portrait phones (46° fills ~86-90% of screen height!)
     const portraitBlend = THREE.MathUtils.clamp((1.05 - this.aspectRatio) / 0.42, 0, 1);
     const elevDeg =
       this.cameraMode === 'seated'
-        ? THREE.MathUtils.lerp(30, 54, portraitBlend)
-        : THREE.MathUtils.lerp(64, 76, portraitBlend);
+        ? THREE.MathUtils.lerp(32, 46, portraitBlend)
+        : THREE.MathUtils.lerp(62, 68, portraitBlend);
     const elevRad = THREE.MathUtils.degToRad(elevDeg);
 
     // Camera basis vectors looking from (0, sin, cos) toward target
@@ -435,17 +606,18 @@ export class SceneManager {
     const aspect = w / Math.max(1, h);
     this.aspectRatio = aspect;
 
-    const isPortrait = aspect < 0.92;
+    const isPortrait = aspect < 0.95;
     this.hands.setPortraitMode(isPortrait);
+    this.studioCockpitGroup.visible = aspect >= 1.0;
 
-    if (aspect < 0.92) {
-      // Portrait phone: architectural 30° lens avoids wide-angle distortion so headboard & console both read large
-      this.camera.fov = 30.0;
+    if (aspect < 0.95) {
+      // Portrait phone: crisp 31° architectural lens framing the entire tall upright cabinet edge-to-edge
+      this.camera.fov = 31.0;
     } else if (aspect < 16 / 9) {
-      const fovBoost = Math.min(8.5, (16 / 9 - aspect) * 10);
-      this.camera.fov = 27.5 + fovBoost;
+      const fovBoost = Math.min(6.0, (16 / 9 - aspect) * 7.5);
+      this.camera.fov = 32.5 + fovBoost;
     } else {
-      this.camera.fov = 27.5;
+      this.camera.fov = 32.5;
     }
     this.camera.aspect = aspect;
 

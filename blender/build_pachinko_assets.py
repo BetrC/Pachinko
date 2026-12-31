@@ -706,29 +706,30 @@ def build_cabinet():
     mat_led_red = make_pbr_mat("IndicatorRed", base_color=(1.0, 0.24, 0.16, 1.0), roughness=0.12, emission_color=(1.0, 0.26, 0.18, 1.0), emission_strength=3.2)
     mat_gate_amber = make_pbr_mat("AmberExitFlap", base_color=(1.0, 0.64, 0.15, 1.0), roughness=0.18, alpha=0.45)
 
-    left_x = LAYOUT["leftWallX"]        # -26.0
-    right_x = LAYOUT["rightOuterWallX"] # +26.0
-    bottom_y = LAYOUT["bottomY"]        # -22.0
-    top_y = LAYOUT["topApexY"]          # +22.0
-    board_w = right_x - left_x          # 52.0
-    board_h = top_y - bottom_y          # 44.0
+    left_x = LAYOUT["leftWallX"]        # -20.0 (V3 Slim Tall Upright)
+    right_x = LAYOUT["rightOuterWallX"] # +20.0
+    bottom_y = LAYOUT["bottomY"]        # -28.0
+    top_y = LAYOUT["topApexY"]          # +28.0
+    board_w = right_x - left_x          # 40.0
+    board_h = top_y - bottom_y          # 56.0
 
     apron_h = 8.4
-    apron_front_y = bottom_y - apron_h  # -30.4
-    apron_cy = bottom_y - apron_h * 0.5 # -26.2
+    apron_front_y = bottom_y - apron_h  # -36.4
+    apron_cy = bottom_y - apron_h * 0.5 # -32.2
 
     # 1. Playfield Sub-Base & Solid Pedestal
-    add_box("PlayfieldSubFloor", (board_w + 5.2, board_h + 7.4, 3.6), (0.0, 3.0, -1.85), mat_obsidian, bevel=0.18)
-    add_box("CabinetUnderBody", (board_w + 4.8, board_h + apron_h + 5.0, 12.0), (0.0, -1.5, -9.6), mat_obsidian, bevel=0.25)
+    add_box("PlayfieldSubFloor", (board_w + 5.2, board_h + 11.4, 3.6), (0.0, 2.0, -1.85), mat_obsidian, bevel=0.18)
+    add_box("CabinetUnderBody", (board_w + 4.8, board_h + apron_h + 9.0, 12.0), (0.0, -1.0, -9.6), mat_obsidian, bevel=0.25)
 
-    # 2. Sweeping Sloped Warm-White CNC Side Cheeks (raised for high-clarity 26°-angled 2-row headboard!)
+    # 2. V3 Tall Slim Upright CNC Warm-White Side Cheeks (sweeping UP into the 18.2cm upright scoreboard tower!)
     cheek_profile = [
-        (apron_front_y - 0.3, -3.6),
+        (apron_front_y - 0.3, -3.8),
         (apron_front_y - 0.3, 3.25),
-        (bottom_y - 0.2, 3.5),
-        (top_y + 0.5, 13.0),
-        (top_y + 7.4, 13.0),
-        (top_y + 7.4, -3.6),
+        (bottom_y - 0.2, 3.45),
+        (top_y + 0.5, 5.85),
+        (top_y + 5.2, 23.45),
+        (top_y + 11.2, 23.45),
+        (top_y + 11.2, -3.8),
     ]
     add_sloped_cheek("SideCheekLeft", left_x - 1.35, 2.7, cheek_profile, mat_warm_white, bevel=0.28)
     add_sloped_cheek("SideCheekRight", right_x + 1.35, 2.7, cheek_profile, mat_warm_white, bevel=0.28)
@@ -736,29 +737,32 @@ def build_cabinet():
     inner_wall_profile = [
         (bottom_y, 0.0),
         (bottom_y, 3.2),
-        (top_y + 0.5, 11.2),
+        (top_y + 0.5, 5.65),
         (top_y + 0.5, 0.0),
     ]
     add_sloped_cheek("InnerBayWallLeft", left_x - 0.14, 0.28, inner_wall_profile, mat_inner_cream, bevel=0.04)
     add_sloped_cheek("InnerBayWallRight", right_x + 0.14, 0.28, inner_wall_profile, mat_inner_cream, bevel=0.04)
 
     for side, sx in [("Left", left_x + 0.05), ("Right", right_x - 0.05)]:
-        rail_prof = [(bottom_y, 2.9), (bottom_y, 3.3), (top_y + 0.5, 11.0), (top_y + 0.5, 10.6)]
+        rail_prof = [(bottom_y, 2.85), (bottom_y, 3.25), (top_y + 0.5, 5.55), (top_y + 0.5, 5.15)]
         add_sloped_cheek(f"GlassTrimRail_{side}", sx, 0.26, rail_prof, mat_obsidian, bevel=0.03)
 
     for side, sx, led_mat in [("Left", left_x + 0.16, mat_led_l), ("Right", right_x - 0.16, mat_led_r)]:
         add_box(f"LEDTube{side}", (0.22, board_h - 3.6, 0.34), (sx, 0.0, 2.45), led_mat, bevel=0.05)
 
-    # 3. 26°-Tilted Ultra-Clear Two-Row Top Headboard (zero roof overhang clipping!)
-    canopy_center_y = top_y + 2.4   # +24.4
-    canopy_center_z = 7.75
-    tilt_rad = -math.radians(26.0)
+    # 3. V3 Flush Tall Upright Scoreboard Tower (18.2cm tall, +15° ergonomic backward lean!)
+    tower_dy = 4.7
+    tower_dz = 17.6
+    tilt_rad = -math.atan2(tower_dy, tower_dz)  # ~ -14.95 deg around X
+    face_h = math.hypot(tower_dy, tower_dz)     # ~ 18.22 cm
+    canopy_center_y = top_y + 2.95              # +30.95
+    canopy_center_z = 14.40
 
-    # Roof recessed back cleanly above the tilted faceplate top edge so 100% of headboard is unobstructed!
-    add_box("TopCanopyRoof", (board_w + 5.4, 5.2, 1.25), (0.0, top_y + 4.9, 12.45), mat_warm_white, bevel=0.28)
-    add_box("TopCanopyBackWall", (board_w + 1.0, 3.8, 12.1), (0.0, top_y + 5.6, 6.05), mat_warm_white, bevel=0.20)
-    add_box("TopCanopyLowerShelf", (board_w + 0.4, 4.6, 1.05), (0.0, top_y + 2.4, 3.85), mat_warm_white, bevel=0.14)
-    add_box("CanopyUnderLamp", (board_w * 0.56, 1.2, 0.26), (0.0, top_y + 1.4, 3.22), mat_canopy_lamp, bevel=0.06)
+    # Solid CNC white crown roof + rear tower chassis + lower canopy shelf
+    add_box("TopCanopyRoof", (board_w + 5.4, 6.8, 2.2), (0.0, top_y + 8.0, 23.85), mat_warm_white, bevel=0.30)
+    add_box("TopCanopyBackWall", (board_w + 0.4, 6.4, 24.0), (0.0, top_y + 8.0, 11.40), mat_obsidian, bevel=0.18)
+    add_box("TopCanopyLowerShelf", (board_w + 0.4, 2.8, 1.05), (0.0, top_y + 1.2, 5.15), mat_warm_white, bevel=0.14)
+    add_box("CanopyUnderLamp", (board_w * 0.62, 1.1, 0.24), (0.0, top_y + 0.8, 4.55), mat_canopy_lamp, bevel=0.05)
 
     def place_on_headboard(obj, local_x, local_depth, local_z):
         c, s = math.cos(tilt_rad), math.sin(tilt_rad)
@@ -767,55 +771,34 @@ def build_cabinet():
         obj.location = Vector((local_x, wy, wz))
         obj.rotation_euler.x += tilt_rad
 
-    fp = add_box("TopFaceplate", (board_w - 0.2, 0.5, 7.15), (0, 0, 0), mat_obsidian, bevel=0.08)
-    place_on_headboard(fp, 0.0, 0.0, 0.0)
+    fp = add_box("TopFaceplate", (board_w + 0.2, 1.1, face_h + 0.4), (0, 0, 0), mat_obsidian, bevel=0.08)
+    place_on_headboard(fp, 0.0, 0.62, 0.0)
 
     t_top = add_box("CanopyTrimTop", (board_w, 0.45, 0.28), (0, 0, 0), mat_brushed_alum, bevel=0.05)
-    place_on_headboard(t_top, 0.0, -0.25, 3.55)
+    place_on_headboard(t_top, 0.0, 0.02, face_h * 0.5 - 0.12)
     t_bot = add_box("CanopyTrimBot", (board_w, 0.45, 0.28), (0, 0, 0), mat_brushed_alum, bevel=0.05)
-    place_on_headboard(t_bot, 0.0, -0.25, -3.55)
+    place_on_headboard(t_bot, 0.0, 0.02, -(face_h * 0.5 - 0.12))
 
     for idx, (sx, sz) in enumerate([
-        (-25.1, 2.85), (-25.1, -2.85), (25.1, 2.85), (25.1, -2.85),
+        (-(board_w * 0.5 - 0.85), face_h * 0.5 - 0.85),
+        (-(board_w * 0.5 - 0.85), -(face_h * 0.5 - 0.85)),
+        ((board_w * 0.5 - 0.85), face_h * 0.5 - 0.85),
+        ((board_w * 0.5 - 0.85), -(face_h * 0.5 - 0.85)),
     ]):
-        scr = add_hex_bolt(f"HeadboardScrew_{idx}", 0, 0, 0, 0.24, mat_chrome, axis="Y")
-        place_on_headboard(scr, sx, -0.26, sz)
-
-    for side_sign in [-1, 1]:
-        sx = side_sign * (board_w * 0.5 - 2.15)
-        sw_base = add_lathe(
-            f"ToggleBase_{side_sign}",
-            [(0.0, 0.0), (0.48, 0.0), (0.48, 0.28), (0.26, 0.45), (0.0, 0.45)],
-            24,
-            (0, 0, 0),
-            mat_chrome,
-            axis="Y",
-        )
-        sw_base.rotation_euler = (math.radians(90), 0.0, 0.0)
-        place_on_headboard(sw_base, sx, -0.24, -2.10)
-
-        lever = add_lathe(
-            f"ToggleLever_{side_sign}",
-            [(0.0, 0.0), (0.15, 0.0), (0.22, 1.08), (0.0, 1.18)],
-            20,
-            (0, 0, 0),
-            mat_chrome,
-            axis="Y",
-        )
-        lever.rotation_euler = (math.radians(102 if side_sign < 0 else 78), 0.0, 0.0)
-        place_on_headboard(lever, sx, -0.44, -2.10)
+        scr = add_hex_bolt(f"HeadboardScrew_{idx}", 0, 0, 0, 0.22, mat_chrome, axis="Y")
+        place_on_headboard(scr, sx, -0.02, sz)
 
     # 4. Curved Brushed-Aluminum Outer Arch & Launch Lane + Playfield Relief Accents
     arch_pts = LAYOUT["outerBoundary"][1:-2]
-    add_extruded_strip("OuterArchRail", arch_pts, 0.65, 0.0, 2.2, mat_brushed_alum, bevel=0.09)
-    add_extruded_strip("InnerLaneWall", LAYOUT["innerLaneWall"], 0.56, 0.0, 2.05, mat_brushed_alum, bevel=0.08)
+    add_extruded_strip("OuterArchRail", arch_pts, 0.58, 0.0, 2.15, mat_brushed_alum, bevel=0.08)
+    add_extruded_strip("InnerLaneWall", LAYOUT["innerLaneWall"], 0.48, 0.0, 2.00, mat_brushed_alum, bevel=0.07)
 
     gate = LAYOUT["exitGateSegment"]
-    add_extruded_strip("LaunchExitGate", [gate["a"], gate["b"]], 0.14, 0.1, 1.5, mat_gate_amber, bevel=0.02)
+    add_extruded_strip("LaunchExitGate", [gate["a"], gate["b"]], 0.14, 0.1, 1.45, mat_gate_amber, bevel=0.02)
 
     for sign, label in [(-1, "L"), (1, "R")]:
-        accent = add_box(f"PlayfieldMetalAccent_{label}", (8.8, 1.5, 0.16), (sign * 13.5, -1.5, 0.08), mat_brushed_alum, bevel=0.04)
-        accent.rotation_euler = (0.0, 0.0, math.radians(sign * 32))
+        accent = add_box(f"PlayfieldMetalAccent_{label}", (6.8, 1.15, 0.16), (sign * 9.5 - 1.1, -4.5, 0.08), mat_brushed_alum, bevel=0.04)
+        accent.rotation_euler = (0.0, 0.0, math.radians(sign * 26))
 
     # 5. Satin Brushed-Silver 11 Bottom Channels + 10 High-Precision Aluminum Dividers
     play_right = LAYOUT["playfieldRightX"]
@@ -826,51 +809,51 @@ def build_cabinet():
     for div in LAYOUT["dividers"]:
         blade_len = div["yTop"] - div["yBottom"]
         cy = (div["yTop"] + div["yBottom"]) * 0.5
-        add_box(f"DividerBlade_{div['index']}", (div["thickness"], blade_len, 2.25), (div["x"], cy, 1.12), mat_brushed_alum, bevel=0.07, segments=4)
+        add_box(f"DividerBlade_{div['index']}", (div["thickness"], blade_len, 2.15), (div["x"], cy, 1.08), mat_brushed_alum, bevel=0.06, segments=4)
         r = div["capRadius"]
         cap_profile = [
             (0.0, 0.0), (r * 1.25, 0.0), (r * 1.25, 0.16), (r * 0.96, 0.26),
-            (r * 0.96, 2.15), (r * 1.16, 2.26), (r * 0.85, 2.42), (0.0, 2.46),
+            (r * 0.96, 2.05), (r * 1.16, 2.16), (r * 0.85, 2.32), (0.0, 2.36),
         ]
         add_lathe(f"DividerCap_{div['index']}", cap_profile, 28, (div["x"], div["yTop"], 0.0), mat_brass)
 
-    add_box("SlotThresholdBar", (slot_deck_w + 0.8, 0.88, 2.05), ((left_x + play_right) * 0.5, bottom_y - 0.15, 1.0), mat_brushed_alum, bevel=0.08)
+    add_box("SlotThresholdBar", (slot_deck_w + 0.7, 0.82, 1.98), ((left_x + play_right) * 0.5, bottom_y - 0.15, 0.98), mat_brushed_alum, bevel=0.08)
 
-    # 6. Scheme-1 Redesigned Front Control Deck with TRUE CARVED Sloped Rectangular Feeder Cavity!
-    hop_x0, hop_x1 = -24.4, -12.4
-    hop_cx = (hop_x0 + hop_x1) * 0.5  # -18.4
-    hop_w = hop_x1 - hop_x0           # 12.0
-    hop_y0, hop_y1 = -30.1, -23.0
-    hop_cy = (hop_y0 + hop_y1) * 0.5  # -26.55
-    hop_d = hop_y1 - hop_y0           # 7.1
+    # 6. V3 Compact 40cm Brushed-Copper Front Control Deck with TRUE CARVED Sloped Feeder Pocket!
+    hop_x0, hop_x1 = -19.5, -10.1
+    hop_cx = (hop_x0 + hop_x1) * 0.5  # -14.8
+    hop_w = hop_x1 - hop_x0           # 9.4
+    hop_y0, hop_y1 = apron_front_y + 0.35, bottom_y - 1.05  # -36.05 .. -29.05
+    hop_cy = (hop_y0 + hop_y1) * 0.5  # -32.55
+    hop_d = hop_y1 - hop_y0           # 7.0
 
-    feeder_cy = apron_cy + 0.15       # -26.05
-    bx0, bx1 = -9.4, 0.2              # Sloped basin X bounds (w = 9.6, cx = -4.6)
-    by0, by1 = feeder_cy - 2.1, feeder_cy + 2.1  # -28.15 .. -23.95
+    feeder_cy = apron_cy + 0.15       # -32.05
+    bx0, bx1 = -8.6, -0.4             # Sloped basin X bounds (w = 8.2, cx = -4.5)
+    by0, by1 = feeder_cy - 2.1, feeder_cy + 2.1  # -34.15 .. -29.95
     basin_w = bx1 - bx0
     basin_d = by1 - by0
     basin_cx = (bx0 + bx1) * 0.5
 
     add_box("FrontConsoleUnderSlab", (board_w + 5.2, apron_h + 0.3, 3.75), (0.0, apron_cy, -1.52), mat_burnt_orange, bevel=0.32, segments=4)
-    add_box("FrontConsoleLeftBlock", (4.2, apron_h + 0.3, 2.95), (-26.5, apron_cy, 1.82), mat_burnt_orange, bevel=0.45, segments=5)
-    add_box("FrontConsoleHopperRear", (hop_w + 0.4, 1.1, 2.95), (hop_cx, -22.45, 1.82), mat_burnt_orange, bevel=0.18, segments=3)
+    add_box("FrontConsoleLeftBlock", (3.1, apron_h + 0.3, 2.95), (left_x - 1.05, apron_cy, 1.82), mat_burnt_orange, bevel=0.40, segments=5)
+    add_box("FrontConsoleHopperRear", (hop_w + 0.4, 1.1, 2.95), (hop_cx, bottom_y - 0.50, 1.82), mat_burnt_orange, bevel=0.18, segments=3)
 
-    # ONE SEAMLESS unified burnt-orange FrontConsoleMainDeck with a real punched rectangular pocket (ZERO seam cracks!)
-    deck_y0 = apron_cy - (apron_h + 0.3) * 0.5   # -30.55
-    deck_y1 = apron_cy + (apron_h + 0.3) * 0.5   # -21.85
+    # ONE SEAMLESS unified burnt-orange FrontConsoleMainDeck with a real punched rectangular pocket!
+    deck_y0 = apron_cy - (apron_h + 0.3) * 0.5
+    deck_y1 = apron_cy + (apron_h + 0.3) * 0.5
     add_box_with_rect_hole(
         "FrontConsoleMainDeck",
-        hop_x1, 28.6, deck_y0, deck_y1,
+        hop_x1, right_x + 2.6, deck_y0, deck_y1,
         bx0, bx1, by0, by1,
         0.34, 3.30,
         mat_burnt_orange,
-        bevel=0.42,
+        bevel=0.40,
         segments=5,
     )
 
-    # ONE SEAMLESS unified brushed-titanium FeederModulePlate with a real punched rectangular pocket (ZERO seam cracks!)
-    plate_x0, plate_x1 = -10.4, 8.0
-    plate_y0, plate_y1 = feeder_cy - 2.95, feeder_cy + 2.95  # -29.00 .. -23.10
+    # ONE SEAMLESS unified brushed-titanium FeederModulePlate with a real punched rectangular pocket!
+    plate_x0, plate_x1 = -9.4, 7.8
+    plate_y0, plate_y1 = feeder_cy - 2.95, feeder_cy + 2.95
     add_box_with_rect_hole(
         "FeederModulePlate",
         plate_x0, plate_x1, plate_y0, plate_y1,
@@ -882,28 +865,27 @@ def build_cabinet():
     )
 
     for idx, (sx, sy) in enumerate([
-        (plate_x0 + 0.48, plate_y1 - 0.48), (plate_x0 + 0.48, plate_y0 + 0.48),
-        (plate_x1 - 0.48, plate_y1 - 0.48), (plate_x1 - 0.48, plate_y0 + 0.48),
+        (plate_x0 + 0.45, plate_y1 - 0.45), (plate_x0 + 0.45, plate_y0 + 0.45),
+        (plate_x1 - 0.45, plate_y1 - 0.45), (plate_x1 - 0.45, plate_y0 + 0.45),
     ]):
-        add_hex_bolt(f"FeederPlateScrew_{idx}", sx, sy, 3.53, 0.21, mat_chrome)
+        add_hex_bolt(f"FeederPlateScrew_{idx}", sx, sy, 3.53, 0.20, mat_chrome)
 
-    # Subtle satin-anodized inner pocket liner walls cleanly meeting the sloped basin edges
+    # Satin-anodized inner pocket liner walls cleanly meeting the sloped basin edges
     add_box("FeederCavityWallL", (0.18, basin_d, 1.28), (bx0 + 0.06, feeder_cy, 2.92), mat_dark_collar, bevel=0.02)
     add_box("FeederCavityWallR", (0.18, basin_d, 1.28), (bx1 - 0.06, feeder_cy, 2.92), mat_dark_collar, bevel=0.02)
     add_box("FeederCavityWallB", (basin_w, 0.18, 1.28), (basin_cx, by1 - 0.06, 2.92), mat_dark_collar, bevel=0.02)
     add_box("FeederCavityWallF", (basin_w, 0.18, 1.28), (basin_cx, by0 + 0.06, 2.92), mat_dark_collar, bevel=0.02)
 
-    # Smooth sculptural satin-aluminum sloped feeder basin (NO diagonal flat-triangle moiré stripes!)
-    hx, hy = -1.50, feeder_cy
-    hole_r = 1.06
+    # Smooth sculptural satin-aluminum sloped feeder basin
+    hx, hy = -1.75, feeder_cy
+    hole_r = 0.98
 
     def basin_z(px, py):
-        # Smooth C1-continuous rounded-valley slope toward (hx, hy) so smooth shading looks like precision milled aluminum!
         dx = px - hx
         dy = py - hy
         sx = math.sqrt(dx * dx + 0.45) - math.sqrt(0.45)
         sy = math.sqrt(dy * dy + 0.35) - math.sqrt(0.35)
-        return 2.40 + sx * 0.118 + sy * 0.155
+        return 2.40 + sx * 0.125 + sy * 0.155
 
     nx, ny = 36, 18
     basin_mesh = bpy.data.meshes.new("FeederBasinFloor_Mesh")
@@ -936,7 +918,6 @@ def build_cabinet():
     set_smooth(basin_obj)
     apply_box_uv0(basin_obj)
 
-    # Sleek precision dark-chrome drop hole funnel collar + deep black well + subtle glowing cyan-amber inner sensor ring!
     hole_collar_prof = [
         (hole_r * 0.94, 1.35), (hole_r * 1.56, 1.35),
         (hole_r * 1.56, 2.56), (hole_r * 1.34, 2.66),
@@ -957,7 +938,7 @@ def build_cabinet():
     ]
     add_lathe("FeederIntakeLED", led_ring_prof, 56, (hx, hy, 0.0), mat_feeder_led)
 
-    # --- LEFT PLAYER STOCK BASKET (clean open amber-yellow tray — strictly player's own balls!) ---
+    # --- LEFT PLAYER STOCK BASKET (open amber-yellow tray — strictly player's own balls!) ---
     add_box("HopperInnerFloor", (hop_w - 0.3, hop_d - 0.2, 0.25), (hop_cx, hop_cy, 0.50), mat_hopper_cavity, bevel=0.04)
     add_box("HopperInnerBack", (hop_w - 0.3, 0.24, 2.65), (hop_cx, hop_y1 - 0.14, 1.85), mat_hopper_cavity, bevel=0.04)
     add_box("HopperRimTop", (hop_w + 0.55, 0.38, 0.36), (hop_cx, hop_y1 + 0.04, 3.34), mat_brushed_alum, bevel=0.06)
@@ -969,66 +950,80 @@ def build_cabinet():
     add_box("HopperRightGlass", (0.28, hop_d, 2.45), (hop_x1 - 0.14, hop_cy, 1.72), mat_hopper_amber, bevel=0.05)
 
     # --- SEPARATE LOWER PROTRUDING PAYOUT CATCH BASIN (ONE Seamless Molded Rounded-Corner Dish!) ---
-    tray_cx = 0.8
-    tray_w = 21.4
+    tray_cx = 0.0
+    tray_w = 17.6
     tray_d = 7.0
-    tray_front_y = apron_front_y - tray_d   # -37.4
-    tray_cy = apron_front_y - tray_d * 0.5  # -33.9
+    tray_front_y = apron_front_y - tray_d   # -43.4
+    tray_cy = apron_front_y - tray_d * 0.5  # -39.9
     tray_floor_z = -2.45
 
-    # Recessed CNC stainless payout dispenser chute built into the vertical front skirt of the machine
-    add_box("LowerSpoutFrame", (9.8, 1.15, 2.40), (tray_cx, apron_front_y - 0.30, 0.44), mat_brushed_alum, bevel=0.22, segments=5)
-    add_box("LowerSpoutMouth", (8.2, 1.25, 1.50), (tray_cx, apron_front_y - 0.44, 0.34), mat_obsidian, bevel=0.08)
-    add_box("PayoutSpoutLED", (7.8, 0.28, 0.22), (tray_cx, apron_front_y - 0.96, 1.20), mat_spout_led, bevel=0.05)
+    add_box("LowerSpoutFrame", (8.6, 1.15, 2.40), (tray_cx, apron_front_y - 0.30, 0.44), mat_brushed_alum, bevel=0.22, segments=5)
+    add_box("LowerSpoutMouth", (7.2, 1.25, 1.50), (tray_cx, apron_front_y - 0.44, 0.34), mat_obsidian, bevel=0.08)
+    add_box("PayoutSpoutLED", (6.8, 0.28, 0.22), (tray_cx, apron_front_y - 0.96, 1.20), mat_spout_led, bevel=0.05)
 
-    # Seamless molded rounded-corner warm-white catch basin + satin dark-slate interior dish liner!
     add_rounded_tray_dish(
         "PayoutTrayDish",
         tray_w,
         tray_d,
         2.35,
-        corner_r=1.85,
-        wall_t=0.72,
+        corner_r=1.75,
+        wall_t=0.68,
         floor_t=0.58,
         center_xyz=(tray_cx, tray_cy, tray_floor_z),
         mat_outer=mat_warm_white,
         mat_inner=mat_tray_liner,
     )
 
-    # 7. SEAMLESS TOP-FACING WRAP-AROUND DYNAMIC PERIMETER NEON LIGHT TUBES (12 continuous segments!)
-    slope_y0, slope_z0 = bottom_y - 0.2, 3.68
-    slope_y1, slope_z1 = top_y + 2.55, 13.12
-    for side_label, nx_ridge in [("Left", left_x - 1.55), ("Right", right_x + 1.55)]:
+    # 7. SEAMLESS FULL-HEIGHT 16-SEGMENT WRAP-AROUND DYNAMIC PERIMETER NEON TUBES!
+    # Runs from front console -> up the 56cm tall playfield -> bends UP along the 18.2cm upright tower -> across the crown!
+    pf_y0, pf_z0 = bottom_y - 0.2, 3.62
+    pf_y1, pf_z1 = top_y + 0.5, 6.02
+    tw_y0, tw_z0 = top_y + 0.5, 6.02
+    tw_y1, tw_z1 = top_y + 5.2, 23.62
+    for side_label, nx_ridge in [("Left", left_x - 1.35), ("Right", right_x + 1.35)]:
         add_box(f"NeonChannel{side_label}_0", (0.72, apron_h + 0.1, 0.24), (nx_ridge, apron_cy, 3.38), mat_obsidian, bevel=0.04)
         add_box(f"Neon{side_label}_0", (0.48, apron_h - 0.1, 0.32), (nx_ridge, apron_cy, 3.50), mat_neon_tube, bevel=0.10)
 
+        # 3 segments along the tall 56cm playfield cheek
         for seg_i in range(3):
-            t0 = seg_i / 3.0
-            t1 = (seg_i + 1) / 3.0
-            tm = (t0 + t1) * 0.5
-            seg_dy = (slope_y1 - slope_y0) / 3.0
-            seg_dz = (slope_z1 - slope_z0) / 3.0
+            tm = (seg_i + 0.5) / 3.0
+            seg_dy = (pf_y1 - pf_y0) / 3.0
+            seg_dz = (pf_z1 - pf_z0) / 3.0
             seg_len = math.hypot(seg_dy, seg_dz) + 0.08
-            sy = slope_y0 + (slope_y1 - slope_y0) * tm
-            sz = slope_z0 + (slope_z1 - slope_z0) * tm
+            sy = pf_y0 + (pf_y1 - pf_y0) * tm
+            sz = pf_z0 + (pf_z1 - pf_z0) * tm
             pitch = math.atan2(seg_dz, seg_dy)
 
             ch = add_box(f"NeonChannel{side_label}_{seg_i + 1}", (0.72, seg_len + 0.12, 0.24), (nx_ridge, sy, sz - 0.08), mat_obsidian, bevel=0.04)
             ch.rotation_euler = (pitch, 0.0, 0.0)
-
             tube = add_box(f"Neon{side_label}_{seg_i + 1}", (0.48, seg_len, 0.34), (nx_ridge, sy, sz + 0.05), mat_neon_tube, bevel=0.10)
             tube.rotation_euler = (pitch, 0.0, 0.0)
 
-    # Top Canopy Crown horizontal neon tube cleanly joining Left & Right ridges
-    add_box("NeonChannelCrown", (board_w + 3.6, 0.72, 0.24), (0.0, top_y + 2.55, 13.06), mat_obsidian, bevel=0.04)
-    add_box("NeonTopCrown", (board_w + 3.3, 0.48, 0.34), (0.0, top_y + 2.55, 13.18), mat_neon_tube, bevel=0.10)
+        # 2 tall upright tower cheek neon segments climbing to the top crown!
+        for seg_i in range(2):
+            tm = (seg_i + 0.5) / 2.0
+            seg_dy = (tw_y1 - tw_y0) / 2.0
+            seg_dz = (tw_z1 - tw_z0) / 2.0
+            seg_len = math.hypot(seg_dy, seg_dz) + 0.08
+            sy = tw_y0 + (tw_y1 - tw_y0) * tm
+            sz = tw_z0 + (tw_z1 - tw_z0) * tm
+            pitch = math.atan2(seg_dz, seg_dy)
+
+            ch = add_box(f"NeonChannel{side_label}_{seg_i + 4}", (0.72, seg_len + 0.12, 0.24), (nx_ridge, sy + 0.06, sz), mat_obsidian, bevel=0.04)
+            ch.rotation_euler = (pitch, 0.0, 0.0)
+            tube = add_box(f"Neon{side_label}_{seg_i + 4}", (0.50, seg_len, 0.36), (nx_ridge, sy - 0.06, sz), mat_neon_tube, bevel=0.10)
+            tube.rotation_euler = (pitch, 0.0, 0.0)
+
+    # Top Upright Tower Crown horizontal neon bar cleanly joining Left & Right vertical towers!
+    add_box("NeonChannelCrown", (board_w + 3.4, 0.72, 0.24), (0.0, top_y + 5.2, 24.88), mat_obsidian, bevel=0.04)
+    add_box("NeonTopCrown", (board_w + 3.1, 0.48, 0.36), (0.0, top_y + 5.2, 25.00), mat_neon_tube, bevel=0.10)
 
     # Front burnt-orange console lower neon accent bars flanking the payout spout
-    add_box("NeonFrontLeft", (15.8, 0.38, 0.38), (-19.4, apron_front_y - 0.16, -0.35), mat_neon_tube, bevel=0.10)
-    add_box("NeonFrontRight", (15.8, 0.38, 0.38), (20.2, apron_front_y - 0.16, -0.35), mat_neon_tube, bevel=0.10)
+    add_box("NeonFrontLeft", (11.4, 0.38, 0.38), (-14.8, apron_front_y - 0.16, -0.35), mat_neon_tube, bevel=0.10)
+    add_box("NeonFrontRight", (11.4, 0.38, 0.38), (14.8, apron_front_y - 0.16, -0.35), mat_neon_tube, bevel=0.10)
 
-    # Lower protruding rounded payout basin front accent neon strip (inset neatly inside rounded corners)
-    add_box("NeonTrayGlow", (tray_w - 3.6, 0.36, 0.34), (tray_cx, tray_front_y - 0.06, tray_floor_z + 0.28), mat_neon_tube, bevel=0.10)
+    # Lower protruding rounded payout basin front accent neon strip
+    add_box("NeonTrayGlow", (tray_w - 3.4, 0.36, 0.34), (tray_cx, tray_front_y - 0.06, tray_floor_z + 0.28), mat_neon_tube, bevel=0.10)
 
     # Bake real Cycles 2048x2048 Raytraced AO onto UVMap_AO (TEXCOORD_1)!
     bake_cycles_ao_for_cabinet(os.path.join(TEXTURES_DIR, "cabinet_ao.png"), resolution=2048)

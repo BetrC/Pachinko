@@ -28,14 +28,14 @@ export interface PrizeMilestone {
 }
 
 export const MACHINE_CONFIG = {
-  /** Physics scale: 1 unit = 10mm (1cm) — D2 wide-body first-person arcade proportion */
-  boardWidth: 52.0,
-  boardHeight: 44.0,
-  ballRadius: 0.72,
-  pinRadius: 0.17,
-  pinHeight3D: 2.35,
-  dividerThickness: 0.42,
-  dividerCapRadius: 0.25,
+  /** Physics scale: 1 unit = 10mm (1cm) — V3 tall slim upright arcade cabinet proportion */
+  boardWidth: 40.0,
+  boardHeight: 56.0,
+  ballRadius: 0.66,
+  pinRadius: 0.16,
+  pinHeight3D: 2.25,
+  dividerThickness: 0.36,
+  dividerCapRadius: 0.22,
   slotCount: 11,
 
   /** Default board tilt in degrees */
@@ -45,9 +45,9 @@ export const MACHINE_CONFIG = {
   gravityCmPerSec2: 981,
   physicsHz: 120,
 
-  /** Plunger spring launch speed range in cm/s (calibrated for 44cm wide-arch climb) */
-  plungerMinSpeed: 84,
-  plungerMaxSpeed: 238,
+  /** Plunger spring launch speed range in cm/s (calibrated for 56cm tall slim upright arch climb) */
+  plungerMinSpeed: 98,
+  plungerMaxSpeed: 272,
   plungerMinCommitRatio: 0.12,
   plungerNoiseRatio: 0.015,
 

@@ -58,10 +58,18 @@ const MAX_BASKET_VISUAL_BALLS = 140;
 const MAX_PAYOUT_VISUAL_BALLS = 180;
 const MAX_TRAY_SPARKS = 64;
 
-const BASIN_X0 = -9.4;
-const BASIN_X1 = 0.2;
-const BASIN_HOLE_X = -1.45;
-const BASIN_HOLE_R = 1.06;
+const BASIN_X0 = -8.6;
+const BASIN_X1 = -0.4;
+const BASIN_HOLE_X = -1.75;
+const BASIN_HOLE_R = 0.98;
+
+const BASKET_CX = -14.8;
+const BASKET_CY = -32.55;
+const TRAY_CX = 0.0;
+const TRAY_CY = -39.9;
+const START_BTN_X = 12.8;
+const FEED1_BTN_X = 2.0;
+const FEED5_BTN_X = 5.5;
 
 const TEMP_MAT4 = new THREE.Matrix4();
 const TEMP_POS = new THREE.Vector3();
@@ -90,11 +98,11 @@ export class BasketAndTray {
   public readonly payoutTrayHitMesh: THREE.Mesh;
   public readonly basketHitMesh: THREE.Mesh;
 
-  // Spatial anchors aligned with Blender cabinet & HandsController
-  public readonly basketCenter = new THREE.Vector3(-18.4, -26.55, 1.8);
-  public readonly feederDropPos = new THREE.Vector3(-6.2, -26.05, 4.7);
-  public readonly startBtnPos = new THREE.Vector3(12.6, -26.05, 3.47);
-  public readonly payoutTrayCenter = new THREE.Vector3(0.8, -33.8, -1.55);
+  // Spatial anchors aligned with V3 40cm Blender cabinet & HandsController
+  public readonly basketCenter = new THREE.Vector3(BASKET_CX, BASKET_CY, 1.8);
+  public readonly feederDropPos = new THREE.Vector3(-5.8, -32.05, 4.7);
+  public readonly startBtnPos = new THREE.Vector3(START_BTN_X, -32.05, 3.47);
+  public readonly payoutTrayCenter = new THREE.Vector3(TRAY_CX, TRAY_CY, -1.55);
 
   private readonly basinCenterY: number;
   private readonly basinY0: number;
@@ -132,7 +140,7 @@ export class BasketAndTray {
   private readonly payoutPositions: THREE.Vector3[] = [];
   private readonly payoutRippleAmp: Float32Array;
   private displayedPayoutCount = 0;
-  private readonly payoutSpoutExit = new THREE.Vector3(0.8, -30.75, 0.48);
+  private readonly payoutSpoutExit = new THREE.Vector3(TRAY_CX, -36.75, 0.48);
   private readonly payoutSpoutLight: THREE.PointLight;
   private readonly payoutBalls: PayoutPhysicsBall[] = [];
   private readonly collectArcBalls: CollectArcBall[] = [];
@@ -166,13 +174,13 @@ export class BasketAndTray {
   private payoutTrayLogicalCount = 0;
 
   constructor(layout: BoardLayout, assets: LoadedPachinkoAssets) {
-    const apronCy = layout.bottomY - 4.2; // -26.2
-    const deckY = apronCy + 0.15;         // -26.05
+    const apronCy = layout.bottomY - 4.2; // -32.2
+    const deckY = apronCy + 0.15;         // -32.05
     this.basinCenterY = deckY;
     this.basinY0 = deckY - 2.1;
     this.basinY1 = deckY + 2.1;
-    this.feederDropPos.set(-6.2, deckY, 4.7);
-    this.startBtnPos.set(12.6, deckY, this.startBaseZ);
+    this.feederDropPos.set(-5.8, deckY, 4.7);
+    this.startBtnPos.set(START_BTN_X, deckY, this.startBaseZ);
 
     this.ballGeo = new THREE.SphereGeometry(MACHINE_CONFIG.ballRadius * 0.96, 24, 18);
     this.steelMat = new THREE.MeshPhysicalMaterial({
@@ -193,7 +201,7 @@ export class BasketAndTray {
     this.plusOneTex = this.createPlusOnePopTexture();
 
     this.payoutSpoutLight = new THREE.PointLight(0xffc947, 5.0, 24, 1.35);
-    this.payoutSpoutLight.position.set(0.8, -32.2, 2.2);
+    this.payoutSpoutLight.position.set(TRAY_CX, -38.2, 2.2);
     this.apronGroup.add(this.payoutSpoutLight);
 
     // 1. Center Sloped Rectangular Feeder Basin hit box + clear top-labeled "+1 放珠" & "+5 连投" backlit buttons!
@@ -248,9 +256,9 @@ export class BasketAndTray {
     feed5Hit: THREE.Mesh;
   } {
     // Crisp laser-etched typography directly on the aluminum deck rims + subtle ramp chevron cue!
-    this.mountFlushEngraving('已有珠篮', '#f3eadb', -18.4, -22.58, 3.56, 5.4, 0.82);
-    this.mountFlushEngraving('放珠区 · 落洞+1', '#101318', -4.6, deckY + 2.52, 3.57, 7.6, 0.82);
-    this.mountRampChevrons(-5.6, deckY, 3.06);
+    this.mountFlushEngraving('已有珠篮', '#f3eadb', BASKET_CX, -28.60, 3.56, 4.8, 0.78);
+    this.mountFlushEngraving('放珠区 · 落洞+1', '#101318', -4.5, deckY + 2.52, 3.57, 7.2, 0.80);
+    this.mountRampChevrons(-5.2, deckY, 3.06);
 
     const mountTactileButton = (
       bx: number,
@@ -310,15 +318,15 @@ export class BasketAndTray {
       return capMat;
     };
 
-    const feed1CapMat = mountTactileButton(2.55, this.feed1CapGroup, '+1', '放珠', 0xdcd5c9, 0xe8b566);
-    const feed5CapMat = mountTactileButton(5.85, this.feed5CapGroup, '+5', '连投', 0xe8c789, 0xe88a33);
+    const feed1CapMat = mountTactileButton(FEED1_BTN_X, this.feed1CapGroup, '+1', '放珠', 0xdcd5c9, 0xe8b566);
+    const feed5CapMat = mountTactileButton(FEED5_BTN_X, this.feed5CapGroup, '+5', '连投', 0xe8c789, 0xe88a33);
 
     // Wide invisible hit box covering BOTH the sloped rectangular basin AND the "+1 放珠" button
     const feederHit = new THREE.Mesh(
-      new THREE.BoxGeometry(13.8, 5.4, 2.8),
+      new THREE.BoxGeometry(12.2, 5.4, 2.8),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
-    feederHit.position.set(-2.7, deckY, 4.1);
+    feederHit.position.set(-2.9, deckY, 4.1);
     this.apronGroup.add(feederHit);
 
     // Dedicated hit box for the "+5 连投" button
@@ -327,7 +335,7 @@ export class BasketAndTray {
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     feed5Hit.rotation.x = Math.PI / 2;
-    feed5Hit.position.set(5.85, deckY, 4.2);
+    feed5Hit.position.set(FEED5_BTN_X, deckY, 4.2);
     this.apronGroup.add(feed5Hit);
 
     return { feed1CapMat, feed5CapMat, feederHit, feed5Hit };
@@ -399,8 +407,8 @@ export class BasketAndTray {
     deckY: number,
     assets: LoadedPachinkoAssets,
   ): { capMat: THREE.MeshStandardMaterial; hitMesh: THREE.Mesh } {
-    const bx = 12.6;
-    const scale = 1.24;
+    const bx = START_BTN_X;
+    const scale = 1.20;
 
     const btnUnit = assets.buttonUnit.scene.clone(true);
     const bezel = btnUnit.getObjectByName('ButtonBezel');
@@ -505,20 +513,20 @@ export class BasketAndTray {
 
   private buildBasketHit(): THREE.Mesh {
     const hitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(12.4, 7.4, 4.0),
+      new THREE.BoxGeometry(9.8, 7.2, 4.0),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
-    hitMesh.position.set(-18.4, -26.55, 2.2);
+    hitMesh.position.set(BASKET_CX, BASKET_CY, 2.2);
     this.apronGroup.add(hitMesh);
     return hitMesh;
   }
 
   private buildPayoutTrayHit(): THREE.Mesh {
     const hitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(21.4, 7.6, 4.6),
+      new THREE.BoxGeometry(17.8, 7.4, 4.6),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
-    hitMesh.position.set(0.8, -33.8, -0.5);
+    hitMesh.position.set(TRAY_CX, TRAY_CY, -0.5);
     this.apronGroup.add(hitMesh);
     return hitMesh;
   }
@@ -527,21 +535,21 @@ export class BasketAndTray {
     const r = MACHINE_CONFIG.ballRadius * 0.94;
     const dx = r * 1.98;
     const dy = r * 1.72;
-    const cx = -18.4;
-    const cy = -26.55;
+    const cx = BASKET_CX;
+    const cy = BASKET_CY;
 
     const rawPts: Array<{ x: number; y: number; z: number; sortKey: number }> = [];
     for (let layer = 0; layer < 4; layer++) {
       const lx = (layer % 2) * r * 0.92;
       const ly = (layer % 2) * r * 0.78;
       for (let row = 0; row < 5; row++) {
-        for (let col = 0; col < 9; col++) {
+        for (let col = 0; col < 8; col++) {
           const hexX = (row % 2) * (dx * 0.5);
           const seed = col * 13.7 + row * 7.3 + layer * 19.1;
-          const x = cx - 5.1 + col * dx + hexX + lx + Math.sin(seed) * 0.14;
-          const y = cy - 2.6 + row * dy + ly + Math.cos(seed * 1.3) * 0.12;
-          const z = 0.70 + r + layer * (r * 1.42) + Math.sin(seed * 0.7) * 0.06;
-          if (Math.abs(x - cx) < 5.15 && Math.abs(y - cy) < 2.75 && z < 3.45) {
+          const x = cx - 4.0 + col * dx + hexX + lx + Math.sin(seed) * 0.12;
+          const y = cy - 2.6 + row * dy + ly + Math.cos(seed * 1.3) * 0.11;
+          const z = 0.70 + r + layer * (r * 1.42) + Math.sin(seed * 0.7) * 0.05;
+          if (Math.abs(x - cx) < 3.95 && Math.abs(y - cy) < 2.75 && z < 3.45) {
             const sortKey = layer * 100 + Math.abs(x - cx) * 2.5 + (y - cy) * 1.8;
             rawPts.push({ x, y, z, sortKey });
           }
@@ -566,8 +574,8 @@ export class BasketAndTray {
     const r = MACHINE_CONFIG.ballRadius * 0.94;
     const dx = r * 1.98;
     const dy = r * 1.72;
-    const cx = 0.8;
-    const cy = -33.8;
+    const cx = TRAY_CX;
+    const cy = TRAY_CY;
     const floorZ = -1.90;
 
     const rawPts: Array<{ x: number; y: number; z: number; sortKey: number }> = [];
@@ -575,14 +583,14 @@ export class BasketAndTray {
       const lx = (layer % 2) * r * 0.92;
       const ly = (layer % 2) * r * 0.78;
       for (let row = 0; row < 4; row++) {
-        for (let col = 0; col < 14; col++) {
+        for (let col = 0; col < 13; col++) {
           const hexX = (row % 2) * (dx * 0.5);
           const seed = col * 11.3 + row * 17.9 + layer * 23.1;
-          const x = cx - 9.2 + col * dx + hexX + lx + Math.sin(seed) * 0.15;
-          const y = cy - 2.3 + row * dy + ly + Math.cos(seed * 1.4) * 0.14;
-          const mound = Math.max(0, 1 - Math.abs(x - cx) / 9.2) * 0.55;
+          const x = cx - 7.4 + col * dx + hexX + lx + Math.sin(seed) * 0.14;
+          const y = cy - 2.3 + row * dy + ly + Math.cos(seed * 1.4) * 0.13;
+          const mound = Math.max(0, 1 - Math.abs(x - cx) / 7.5) * 0.55;
           const z = floorZ + r + layer * (r * 1.38) + mound * 0.45 + Math.sin(seed * 0.9) * 0.05;
-          if (Math.abs(x - cx) < 9.15 && Math.abs(y - cy) < 2.45 && z < 0.85) {
+          if (Math.abs(x - cx) < 7.45 && Math.abs(y - cy) < 2.45 && z < 0.85) {
             const sortKey = layer * 100 + Math.hypot(x - cx, (y - cy) * 1.6);
             rawPts.push({ x, y, z, sortKey });
           }
@@ -651,9 +659,9 @@ export class BasketAndTray {
         toneMapped: false,
       }),
     );
-    // Sleek compact payout ticker cleanly positioned to the upper-right of the tray so pouring balls stay 100% visible!
-    sprite.position.set(11.4, -33.2, 2.2);
-    sprite.scale.set(9.6, 3.6, 1);
+    // Sleek compact payout ticker cleanly positioned to the right of the lower payout tray (zero overlap with START button!)
+    sprite.position.set(11.2, -41.6, 0.9);
+    sprite.scale.set(7.8, 2.9, 1);
     sprite.visible = false;
     this.apronGroup.add(sprite);
     return { sprite, canvas, tex };
@@ -677,8 +685,8 @@ export class BasketAndTray {
         toneMapped: false,
       }),
     );
-    sprite.position.set(0.8, -34.2, 2.5);
-    sprite.scale.set(11.4, 2.5, 1);
+    sprite.position.set(TRAY_CX, -40.2, 2.5);
+    sprite.scale.set(10.6, 2.3, 1);
     sprite.visible = false;
     this.apronGroup.add(sprite);
     return { sprite, canvas, tex };
@@ -1236,10 +1244,10 @@ export class BasketAndTray {
     }
 
     // 4. Simulate gravity + multi-bounce payout steel balls cascading from LowerSpoutMouth into lower Payout Basin!
-    const trayMinX = 0.8 - 9.2;
-    const trayMaxX = 0.8 + 9.2;
-    const trayMinY = -33.8 - 2.6;
-    const trayMaxY = -33.8 + 2.6;
+    const trayMinX = TRAY_CX - 7.5;
+    const trayMaxX = TRAY_CX + 7.5;
+    const trayMinY = TRAY_CY - 2.6;
+    const trayMaxY = TRAY_CY + 2.6;
 
     for (let i = this.payoutBalls.length - 1; i >= 0; i--) {
       const pb = this.payoutBalls[i];

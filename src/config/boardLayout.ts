@@ -59,25 +59,26 @@ export interface BoardLayout {
 }
 
 /**
- * Wide-body Scheme-D2 first-person arcade board geometry (52 cm wide × 44 cm tall).
- * Fills ~82-86% of a 16:9 screen while keeping vertical playfield height generously uncompressed.
+ * V3 Tall Slim Upright Arcade Board Geometry (40 cm wide × 56 cm tall).
+ * Authentic vertical mall pachinko proportions: fills portrait smartphone screens edge-to-edge
+ * while giving steel balls a rich, dramatic 10-row vertical cascade!
  */
 export function buildBoardLayout(): BoardLayout {
-  const leftWallX = -26.0;
-  const rightOuterWallX = 26.0;
-  const laneDividerX = 22.8;
-  const dividerHalf = 0.28;
+  const leftWallX = -20.0;
+  const rightOuterWallX = 20.0;
+  const laneDividerX = 17.3;
+  const dividerHalf = 0.24;
   const playfieldRightX = laneDividerX - dividerHalf;
   const launchLaneLeftX = laneDividerX + dividerHalf;
   const launchLaneCenterX = (launchLaneLeftX + rightOuterWallX) / 2;
 
-  const bottomY = -22.0;
-  const archBaseY = 9.0;
-  const topApexY = 22.0;
-  const archRx = 26.0;
+  const bottomY = -28.0;
+  const archBaseY = 14.0;
+  const topApexY = 28.0;
+  const archRx = 20.0;
   const archRy = topApexY - archBaseY;
 
-  const plungerRestY = -19.0;
+  const plungerRestY = -24.8;
   const ballSpawnPos: Vec2 = {
     x: launchLaneCenterX,
     y: plungerRestY + MACHINE_CONFIG.ballRadius + 0.35,
@@ -127,11 +128,11 @@ export function buildBoardLayout(): BoardLayout {
     b: outerAtExit,
   };
 
-  // Bottom 11 wide brushed-aluminum divider channels
+  // Bottom 11 crisp brushed-aluminum divider channels (generous 9.2cm vertical lanes)
   const slotCount = MACHINE_CONFIG.slotCount;
   const playfieldSpan = playfieldRightX - leftWallX;
   const slotWidth = playfieldSpan / slotCount;
-  const dividerTopY = -13.6;
+  const dividerTopY = -18.8;
   const dividers: DividerDef[] = [];
   const slots: SlotDef[] = [];
 
@@ -160,7 +161,7 @@ export function buildBoardLayout(): BoardLayout {
     }
   }
 
-  // Dense precision CNC vertical steel pin field
+  // Dense precision CNC vertical steel pin field (tall 10-row vertical cascade!)
   const pins: PinDef[] = [];
   let pinId = 0;
   const addPin = (
@@ -173,50 +174,50 @@ export function buildBoardLayout(): BoardLayout {
   };
 
   // 1. Upper arch scatter pins
-  const upperArcAngles = [0.64, 0.86, 1.08, 1.32, 1.57, 1.82, 2.06, 2.28, 2.50];
+  const upperArcAngles = [0.68, 0.94, 1.22, 1.57, 1.92, 2.20, 2.46];
   for (const ang of upperArcAngles) {
-    const x = Math.cos(ang) * 20.6;
-    const y = archBaseY + Math.sin(ang) * 9.5;
-    if (x > leftWallX + 2.2 && x < playfieldRightX - 2.0) {
+    const x = Math.cos(ang) * 15.8;
+    const y = archBaseY + Math.sin(ang) * 10.6;
+    if (x > leftWallX + 1.9 && x < playfieldRightX - 1.9) {
       addPin(x, y, 'standard');
     }
   }
 
-  const crownAngles = [0.78, 1.08, 1.38, 1.76, 2.06, 2.36];
+  const crownAngles = [0.82, 1.18, 1.57, 1.96, 2.32];
   for (const ang of crownAngles) {
-    const x = Math.cos(ang) * 15.2;
-    const y = archBaseY + Math.sin(ang) * 6.2;
-    if (x > leftWallX + 2.6 && x < playfieldRightX - 2.4) {
+    const x = Math.cos(ang) * 11.4;
+    const y = archBaseY + Math.sin(ang) * 7.2;
+    if (x > leftWallX + 2.2 && x < playfieldRightX - 2.2) {
       addPin(x, y, 'standard');
     }
   }
 
-  // 2. Main staggered pin matrix (7 crisp rows across the wide 48.5cm span)
+  // 2. Main staggered vertical pin matrix (9 crisp rows across the 37cm slim span)
   const playfieldCenterX = (leftWallX + playfieldRightX) / 2;
-  const rowYs = [10.4, 7.1, 3.8, 0.5, -2.8, -6.1, -9.4];
-  const colSpacing = 4.15;
+  const rowYs = [16.4, 12.6, 8.8, 5.0, 1.2, -2.6, -6.4, -10.2, -14.0];
+  const colSpacing = 3.55;
 
   rowYs.forEach((y, rowIdx) => {
     const isOdd = rowIdx % 2 === 1;
-    const cols = isOdd ? 11 : 12;
+    const cols = isOdd ? 9 : 10;
     const startX = playfieldCenterX - ((cols - 1) * colSpacing) / 2;
     for (let c = 0; c < cols; c++) {
       const x = startX + c * colSpacing;
-      if (x < leftWallX + 1.8 || x > playfieldRightX - 1.8) continue;
-      if (y > 8.5 && x > 16.5) continue;
+      if (x < leftWallX + 1.65 || x > playfieldRightX - 1.65) continue;
+      if (y > 13.5 && x > 12.5) continue;
       addPin(x, y, 'standard');
     }
   });
 
   // 3. Side edge deflector bumpers
-  for (const y of [6.2, 0.2, -5.8]) {
-    addPin(leftWallX + 0.9, y, 'bumper', 0.25);
-    addPin(playfieldRightX - 0.9, y, 'bumper', 0.25);
+  for (const y of [10.4, 3.0, -4.4, -11.8]) {
+    addPin(leftWallX + 0.85, y, 'bumper', 0.23);
+    addPin(playfieldRightX - 0.85, y, 'bumper', 0.23);
   }
 
   // 4. Suspense guard row aligned directly above the 10 divider tips
   for (const divider of dividers) {
-    addPin(divider.x, dividerTopY + 2.25, 'guard', 0.19);
+    addPin(divider.x, dividerTopY + 2.2, 'guard', 0.18);
   }
 
   return {
