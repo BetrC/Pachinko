@@ -109,6 +109,7 @@ export class SimulatorEngine {
     dom.addEventListener('pointerdown', this.handlePointerDownBound);
     window.addEventListener('pointermove', this.handlePointerMoveBound);
     window.addEventListener('pointerup', this.handlePointerUpBound);
+    window.addEventListener('pointercancel', this.handlePointerUpBound);
     window.addEventListener('keydown', this.handleKeyDownBound);
     window.addEventListener('keyup', this.handleKeyUpBound);
 
@@ -298,6 +299,7 @@ export class SimulatorEngine {
           this.scene.basketAndTray.beginPayoutTicker(subtitle, outcome.tier);
           this.audio.playWinFanfare(outcome.tier, outcome.comboAfter);
           this.audio.playPayoutGateOpen();
+          this.vibrate([18, 36, 26]);
         } else {
           this.winningSlotIndex = -1;
           this.audio.playMiss();
@@ -431,12 +433,31 @@ export class SimulatorEngine {
     }
   }
 
+  private vibrate(pattern: number | number[]): void {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  }
+
   private onFunnelBallEntered(): void {
     if (this.rules.commitOneFunnelBall()) {
       this.scene?.playfield.triggerNeonFeedWave();
       this.audio.playFeedBallClick(this.rules.stagedBetBalls);
+      this.vibrate(8);
       this.uiDirty = true;
     }
+  }
+
+  public beginHoldFeed(): void {
+    this.audio.unlock();
+    if (this.feedOneBall()) {
+      this.isHoldFeeding = true;
+      this.holdFeedAccum = -0.18;
+    }
+  }
+
+  public endHoldFeed(): void {
+    this.isHoldFeeding = false;
   }
 
   public feedOneBall(): boolean {
@@ -773,6 +794,7 @@ export class SimulatorEngine {
       if (this.physics.launchReadyBall(ratio)) {
         this.rules.markBallLaunched();
         this.audio.playPlungerRelease(ratio);
+        this.vibrate(14);
         this.scene?.juice.spawnLaunchShockwave(
           BOARD_LAYOUT.ballSpawnPos.x,
           BOARD_LAYOUT.ballSpawnPos.y,
@@ -825,6 +847,7 @@ export class SimulatorEngine {
     dom?.removeEventListener('pointerdown', this.handlePointerDownBound);
     window.removeEventListener('pointermove', this.handlePointerMoveBound);
     window.removeEventListener('pointerup', this.handlePointerUpBound);
+    window.removeEventListener('pointercancel', this.handlePointerUpBound);
     window.removeEventListener('keydown', this.handleKeyDownBound);
     window.removeEventListener('keyup', this.handleKeyUpBound);
 

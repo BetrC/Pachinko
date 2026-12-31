@@ -77,6 +77,8 @@ export function App() {
           <ControlOverlay
             snapshot={snapshot}
             onFeedOne={() => engine.feedOneBall()}
+            onBeginHoldFeed={() => engine.beginHoldFeed()}
+            onEndHoldFeed={() => engine.endHoldFeed()}
             onFeedFive={() => engine.feedBatchBalls(5)}
             onConfirmStart={() => engine.confirmStartRound()}
             onCollectPayout={() => engine.collectPayoutTray()}

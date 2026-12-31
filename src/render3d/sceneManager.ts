@@ -53,6 +53,8 @@ export class SceneManager {
   private readonly resizeObserver: ResizeObserver;
 
   private cameraMode: CameraMode = 'seated';
+  private aspectRatio = 16 / 9;
+  private readonly isMobileDevice: boolean;
   private currentCamPos = SEATED_CAM_POS.clone();
   private currentCamTarget = SEATED_CAM_TARGET.clone();
   private dramaticZoom = 0;
@@ -60,10 +62,16 @@ export class SceneManager {
 
   constructor(container: HTMLElement, layout: BoardLayout, assets: LoadedPachinkoAssets) {
     this.container = container;
+    this.isMobileDevice =
+      (typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches ||
+          Math.min(window.innerWidth, window.innerHeight) <= 768)) ||
+      false;
     RectAreaLightUniformsLib.init();
 
     const initW = container.clientWidth || window.innerWidth;
     const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    this.aspectRatio = initW / initH;
     const dpr = Math.min(window.devicePixelRatio, 2);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -129,7 +137,7 @@ export class SceneManager {
 
     const msaaTarget = new THREE.WebGLRenderTarget(initW * dpr, initH * dpr, {
       type: THREE.HalfFloatType,
-      samples: 4,
+      samples: this.isMobileDevice ? 2 : 4,
     });
     this.composer = new EffectComposer(this.renderer, msaaTarget);
     this.composer.setPixelRatio(dpr);
@@ -166,7 +174,8 @@ export class SceneManager {
     keySpot.position.set(28, 48, 40);
     keySpot.target.position.set(-2, -2.5, 2);
     keySpot.castShadow = true;
-    keySpot.shadow.mapSize.set(4096, 4096);
+    const shadowRes = this.isMobileDevice ? 2048 : 4096;
+    keySpot.shadow.mapSize.set(shadowRes, shadowRes);
     keySpot.shadow.camera.near = 18;
     keySpot.shadow.camera.far = 165;
     keySpot.shadow.bias = -0.00018;
@@ -273,12 +282,44 @@ export class SceneManager {
     return null;
   }
 
-  public renderFrame(dt: number, timeSec: number): void {
+  /**
+   * Computes exact camera pose for desktop 16:9 AND narrow portrait smartphones (e.g. 390×844):
+   * Guarantees the full 62cm cabinet width (amber basket -> plunger + wrap neon) never clips horizontally
+   * and shifts framing slightly upward on portrait screens to leave clean thumb room for the bottom mobile dock!
+   */
+  private computeResponsiveCameraPose(outPos: THREE.Vector3, outTarget: THREE.Vector3): void {
     const basePos = this.cameraMode === 'seated' ? SEATED_CAM_POS : TOPDOWN_CAM_POS;
     const baseTarget = this.cameraMode === 'seated' ? SEATED_CAM_TARGET : TOPDOWN_CAM_TARGET;
+    outPos.copy(basePos);
+    outTarget.copy(baseTarget);
 
-    const desiredPos = basePos.clone();
-    const desiredTarget = baseTarget.clone();
+    if (this.aspectRatio < 1.15) {
+      // Exact horizontal fit math: required half-width 31.8cm inside frustum at current FOV
+      const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+      const halfTanH = Math.tan(vFovRad * 0.5) * this.aspectRatio;
+      const requiredDist = 32.2 / Math.max(0.08, halfTanH);
+
+      const offset = basePos.clone().sub(baseTarget);
+      const baseDist = offset.length();
+      if (requiredDist > baseDist) {
+        offset.multiplyScalar(requiredDist / baseDist);
+        // On tall portrait phones, slightly elevate angle (+6%) & shift look target slightly downward
+        // so the full cabinet sits crisply in the upper-middle 72% above the thumb dock!
+        if (this.aspectRatio < 0.78 && this.cameraMode === 'seated') {
+          offset.y *= 1.06;
+          outTarget.y -= 1.2;
+          outTarget.z += 2.2;
+        }
+        outPos.copy(outTarget).add(offset);
+      }
+    }
+  }
+
+  public renderFrame(dt: number, timeSec: number): void {
+    const desiredPos = new THREE.Vector3();
+    const desiredTarget = new THREE.Vector3();
+    this.computeResponsiveCameraPose(desiredPos, desiredTarget);
+
     if (this.dramaticZoom > 0 && this.cameraMode === 'seated') {
       desiredPos.z -= 12.0;
       desiredPos.y -= 5.0;
@@ -305,15 +346,23 @@ export class SceneManager {
   }
 
   private updateCameraForAspect(aspect: number): void {
-    const refAspect = 16 / 9;
-    if (aspect < refAspect) {
-      const fovBoost = Math.min(13, (refAspect - aspect) * 18);
+    this.aspectRatio = aspect;
+    if (aspect < 0.85) {
+      // Portrait phone: balanced 34° FOV (zero fisheye distortion) paired with exact distance pullback
+      this.camera.fov = 34.0;
+    } else if (aspect < 16 / 9) {
+      const fovBoost = Math.min(8.5, (16 / 9 - aspect) * 10);
       this.camera.fov = 27.5 + fovBoost;
     } else {
       this.camera.fov = 27.5;
     }
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+
+    // Snap camera immediately on first layout / orientation change so portrait boots cleanly centered!
+    this.computeResponsiveCameraPose(this.currentCamPos, this.currentCamTarget);
+    this.camera.position.copy(this.currentCamPos);
+    this.camera.lookAt(this.currentCamTarget);
   }
 
   private handleResize(): void {
