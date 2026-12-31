@@ -120,6 +120,46 @@ describe('RoundRules — Unlimited feeding, separate payout tray & mall economy'
     expect(rules.activeBet).toBe(5);
   });
 
+  it('allows feeding AFTER pressing start (adds to activeBet before launch, pre-stages next round after launch) and pays exact bet * multiplier', () => {
+    const rules = new RoundRules(createRng(314));
+    const startBalls = rules.basketBalls;
+
+    // Start with 1 ball -> 3 lit lanes
+    expect(rules.feedOneBall()).toBe(true);
+    expect(rules.confirmStartRound()).toBe(true);
+    rules.finishBetSpin();
+    expect(rules.phase).toBe('READY_TO_LAUNCH');
+    expect(rules.activeBet).toBe(1);
+    expect(rules.lanes.filter((l) => l.lit).length).toBe(3);
+
+    // Feed 2 more balls AFTER pressing start (before launching) -> activeBet becomes 3 and upgrades to 4 lit lanes!
+    expect(rules.tossIntoFunnel(2)).toBe(2);
+    expect(rules.commitOneFunnelBall()).toBe(true);
+    expect(rules.commitOneFunnelBall()).toBe(true);
+    expect(rules.activeBet).toBe(3);
+    expect(rules.lanes.filter((l) => l.lit).length).toBe(4);
+    expect(rules.basketBalls).toBe(startBalls - 3);
+
+    // Launch ball, then pre-feed 2 balls during BALL_IN_PLAY -> queued cleanly into stagedBetBalls for next round!
+    rules.markBallLaunched();
+    expect(rules.tossIntoFunnel(2)).toBe(2);
+    expect(rules.commitOneFunnelBall()).toBe(true);
+    expect(rules.commitOneFunnelBall()).toBe(true);
+    expect(rules.activeBet).toBe(3);
+    expect(rules.stagedBetBalls).toBe(2);
+
+    // Resolve win -> exact payout = activeBet * multiplier (zero extra ball!)
+    const litLane = rules.lanes.find((l) => l.lit)!;
+    const outcome = rules.resolveSlotLanding(litLane.index);
+    expect(outcome.payout).toBe(3 * litLane.multiplier);
+    let dispensed = 0;
+    while (rules.dispenseOnePayoutBall()) dispensed += 1;
+    expect(dispensed).toBe(3 * litLane.multiplier);
+    expect(rules.payoutTrayBalls).toBe(3 * litLane.multiplier);
+    // Pre-staged next round balls remain intact!
+    expect(rules.stagedBetBalls).toBe(2);
+  });
+
   it('maintains balanced arcade RTP between 0.88 and 1.12 across all unlimited bet brackets', () => {
     const rng = createRng(2026);
     const rules = new RoundRules(rng);

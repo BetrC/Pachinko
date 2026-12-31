@@ -918,7 +918,8 @@ export class BasketAndTray {
   }
 
   public setBasketBallCount(count: number): void {
-    const visual = count === 0 ? 0 : Math.min(this.basketPositions.length, Math.max(count, Math.round(count * 1.45)));
+    // Strictly 1:1 physical steel ball count (never artificially inflated!)
+    const visual = Math.min(this.basketPositions.length, Math.max(0, Math.floor(count)));
     if (visual === this.displayedBasketCount) return;
     const grew = visual > this.displayedBasketCount;
     this.displayedBasketCount = visual;
@@ -932,8 +933,15 @@ export class BasketAndTray {
   }
 
   public setPayoutTrayBallCount(count: number): void {
-    this.payoutTrayLogicalCount = count;
-    const visual = count === 0 ? 0 : Math.min(this.payoutPositions.length, Math.max(count, Math.round(count * 1.65)));
+    this.payoutTrayLogicalCount = Math.max(0, Math.floor(count));
+    this.syncPayoutTrayVisualCount();
+  }
+
+  private syncPayoutTrayVisualCount(): void {
+    // Strictly 1:1 physical count: subtract balls currently mid-flight in the payout arc so
+    // e.g. 1 bet × 2 win displays EXACTLY 2 physical steel balls (never 3!)
+    const settledCount = Math.max(0, this.payoutTrayLogicalCount - this.payoutBalls.length);
+    const visual = Math.min(this.payoutPositions.length, settledCount);
     if (visual === this.displayedPayoutCount) return;
     this.displayedPayoutCount = visual;
     this.payoutInstancedBalls.count = visual;
@@ -1195,7 +1203,7 @@ export class BasketAndTray {
     }
     this.feed5CapGroup.position.z = this.deckBtnBaseZ - Math.sin(this.feed5PressAnim * Math.PI) * 0.26;
 
-    const canFeed = this.currentPhase === 'IDLE' || this.currentPhase === 'ROUND_MISS';
+    const canFeed = this.currentPhase !== 'SESSION_OVER';
     const feedPulse = canFeed ? 0.78 + 0.22 * Math.sin(timeSec * 4.2) : 0.25;
     this.feed1CapMat.emissiveIntensity = 0.12 * feedPulse;
     this.feed5CapMat.emissiveIntensity = 0.18 * feedPulse;
@@ -1287,6 +1295,7 @@ export class BasketAndTray {
         } else {
           this.apronGroup.remove(pb.mesh);
           this.payoutBalls.splice(i, 1);
+          this.syncPayoutTrayVisualCount();
           continue;
         }
       }
@@ -1294,6 +1303,7 @@ export class BasketAndTray {
       if (pb.age > 0.95) {
         this.apronGroup.remove(pb.mesh);
         this.payoutBalls.splice(i, 1);
+        this.syncPayoutTrayVisualCount();
         continue;
       }
       pb.mesh.position.copy(pb.pos);

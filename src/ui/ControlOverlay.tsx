@@ -42,7 +42,9 @@ export function ControlOverlay({
     snapshot.pendingPayoutBalls === 0;
   const canBuyPack = needsPack && snapshot.cashYen >= MACHINE_CONFIG.packPriceYen;
   const canBuyAnytime = snapshot.cashYen >= MACHINE_CONFIG.packPriceYen;
-  const canFeed = isWaiting && (snapshot.basketBalls > 0 || hasUncollectedRewards);
+  const canFeed =
+    snapshot.phase !== 'SESSION_OVER' &&
+    (snapshot.basketBalls > 0 || hasUncollectedRewards);
   const pullPercent = Math.round(snapshot.pullRatio * 100);
   const currentBetDisplay = snapshot.activeBet > 0 ? snapshot.activeBet : snapshot.stagedBetBalls + snapshot.inFunnelBalls;
   const activeTier = BET_LADDER_TIERS[Math.min(BET_LADDER_TIERS.length - 1, Math.max(0, snapshot.ladderLevel))];
@@ -154,7 +156,7 @@ export function ControlOverlay({
         ) : isReadyToLaunch ? (
           <>
             <span className="guide-step">
-              {snapshot.weakShotReturned ? '力度太轻已回退（不扣珠）' : `本局已放 ${snapshot.activeBet} 珠`}
+              {snapshot.weakShotReturned ? '力度太轻已回退（不扣珠）' : `本局已押 ${snapshot.activeBet} 珠（仍可放珠加注）`}
             </span>
             <span className="guide-arrow">→</span>
             <span className="guide-step guide-active">
@@ -162,7 +164,10 @@ export function ControlOverlay({
             </span>
           </>
         ) : snapshot.phase === 'BALL_IN_PLAY' ? (
-          <span className="guide-step guide-active">⚡ 钢珠下落中 · 落入亮灯道即可从下盘狂吐奖励</span>
+          <span className="guide-step guide-active">
+            ⚡ 钢珠下落中 · 落入亮灯道即可爆珠
+            {snapshot.stagedBetBalls > 0 ? `（已预投下局 ${snapshot.stagedBetBalls} 珠）` : '（也可提前放珠预投下局）'}
+          </span>
         ) : canBuyPack ? (
           <button type="button" className="guide-buy-inline" onClick={onBuyPack}>
             左篮珠尽 · 点此花 ¥{MACHINE_CONFIG.packPriceYen} 再购 {MACHINE_CONFIG.packBallCount} 颗（或按 C 作弊吐 25 珠）

@@ -165,9 +165,13 @@ export class HeadboardDisplay {
     const betSub =
       data.inFunnelBalls > 0
         ? `滚入中 +${data.inFunnelBalls}`
-        : currentBet > 0
-          ? '无限加注中'
-          : '落洞自动 +1';
+        : data.activeBet > 0 && data.stagedBetBalls > 0
+          ? `下局预投 +${data.stagedBetBalls}`
+          : data.phase === 'READY_TO_LAUNCH'
+            ? '可继续放珠加注'
+            : currentBet > 0
+              ? '无限加注中'
+              : '落洞自动 +1';
     this.drawTallModule(
       664,
       226,

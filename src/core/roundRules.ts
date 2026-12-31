@@ -153,22 +153,19 @@ export class RoundRules {
   }
 
   public canFeedBall(): boolean {
-    return (
-      (this.phase === 'IDLE' || this.phase === 'ROUND_MISS') &&
-      this.basketBalls >= 1
-    );
+    return this.phase !== 'SESSION_OVER' && this.basketBalls >= 1;
   }
 
   /**
    * Drops one steel ball from the player's own left basket into the center Feeder Module (NO upper cap!).
+   * Allowed even after pressing START:
+   * - Before launch (`BET_SPINNING` / `READY_TO_LAUNCH`): adds directly to `activeBet` & upgrades lit lanes if a higher tier is reached!
+   * - During `BALL_IN_PLAY` / `PAYOUT_WIN` / `IDLE` / `ROUND_MISS`: adds to `stagedBetBalls` (pre-betting for the next round).
    */
   public feedOneBall(): boolean {
     if (!this.canFeedBall()) return false;
     this.basketBalls -= 1;
-    this.stagedBetBalls += 1;
-    if (this.phase === 'ROUND_MISS') {
-      this.phase = 'IDLE';
-    }
+    this.applyCommittedFedBall();
     return true;
   }
 
@@ -188,10 +185,10 @@ export class RoundRules {
 
   /**
    * Tosses up to `count` steel balls from the player's own left basket into the sloped feeder basin.
-   * Each ball increments `stagedBetBalls` only when it physically drops through the basin sensor hole (`commitOneFunnelBall`).
+   * Allowed at any active phase (except SESSION_OVER); each ball commits when dropping through the basin hole.
    */
   public tossIntoFunnel(count: number): number {
-    if (this.phase !== 'IDLE' && this.phase !== 'ROUND_MISS') {
+    if (this.phase === 'SESSION_OVER') {
       return 0;
     }
     const target = Math.max(1, Math.floor(count));
@@ -212,8 +209,62 @@ export class RoundRules {
   public commitOneFunnelBall(): boolean {
     if (this.inFunnelBalls <= 0) return false;
     this.inFunnelBalls -= 1;
-    this.stagedBetBalls += 1;
+    this.applyCommittedFedBall();
     return true;
+  }
+
+  private applyCommittedFedBall(): void {
+    if (this.phase === 'BET_SPINNING' || this.phase === 'READY_TO_LAUNCH') {
+      this.activeBet += 1;
+      this.stats.totalBetBalls += 1;
+      this.upgradeLanesForActiveBet();
+      return;
+    }
+
+    this.stagedBetBalls += 1;
+    if (this.phase === 'ROUND_MISS') {
+      this.phase = 'IDLE';
+    }
+  }
+
+  private upgradeLanesForActiveBet(): void {
+    const tierSpec = getBetTierSpec(this.activeBet);
+    const currentLitCount = this.lanes.filter((l) => l.lit).length;
+    const needed = tierSpec.litLaneCount - currentLitCount;
+    if (needed <= 0) return;
+
+    const unlitIndices = this.lanes.filter((l) => !l.lit).map((l) => l.index);
+    for (let i = unlitIndices.length - 1; i > 0; i--) {
+      const j = this.rng.int(0, i);
+      [unlitIndices[i], unlitIndices[j]] = [unlitIndices[j], unlitIndices[i]];
+    }
+
+    const weightedPool = tierSpec.multiplierPool.map((item) => ({
+      value: item.multiplier,
+      weight: item.weight,
+    }));
+
+    const newlyLit = unlitIndices.slice(0, needed);
+    for (const laneIdx of newlyLit) {
+      const multiplier = this.rng.pickWeighted(weightedPool);
+      this.lanes[laneIdx] = {
+        index: laneIdx,
+        lit: true,
+        multiplier,
+        tier: classifyLaneTier(multiplier),
+      };
+    }
+
+    const hasRainbow = this.lanes.some((l) => l.tier === 'rainbow');
+    if (!hasRainbow && newlyLit.length > 0 && this.rng.next() < tierSpec.rainbowChance) {
+      const luckyIdx = newlyLit[this.rng.int(0, newlyLit.length - 1)];
+      this.lanes[luckyIdx] = {
+        index: luckyIdx,
+        lit: true,
+        multiplier: 12,
+        tier: 'rainbow',
+      };
+    }
   }
 
   /**
@@ -307,7 +358,13 @@ export class RoundRules {
       this.phase = 'PAYOUT_WIN';
     } else {
       this.stats.currentCombo = 0;
-      this.phase = this.isBankrupt() ? 'SESSION_OVER' : 'ROUND_MISS';
+      if (this.isBankrupt()) {
+        this.phase = 'SESSION_OVER';
+      } else if (this.stagedBetBalls + this.inFunnelBalls > 0) {
+        this.phase = 'IDLE';
+      } else {
+        this.phase = 'ROUND_MISS';
+      }
     }
 
     const outcome: RoundOutcome = {

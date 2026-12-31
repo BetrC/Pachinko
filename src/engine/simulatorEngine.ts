@@ -440,9 +440,15 @@ export class SimulatorEngine {
   }
 
   private onFunnelBallEntered(): void {
+    const prevLitCount = this.rules.lanes.filter((l) => l.lit).length;
     if (this.rules.commitOneFunnelBall()) {
+      const nextLitCount = this.rules.lanes.filter((l) => l.lit).length;
       this.scene?.playfield.triggerNeonFeedWave();
-      this.audio.playFeedBallClick(this.rules.stagedBetBalls);
+      this.audio.playFeedBallClick(this.rules.getCurrentBetForDisplay());
+      if (nextLitCount > prevLitCount) {
+        const hasHighTier = this.rules.lanes.some((l) => l.tier === 'gold' || l.tier === 'rainbow');
+        this.audio.playMarqueeLock(hasHighTier);
+      }
       this.vibrate(8);
       this.uiDirty = true;
     }
