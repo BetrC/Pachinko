@@ -60,12 +60,16 @@ export class HandsController {
   private readonly ceramicMat: THREE.MeshPhysicalMaterial;
 
   // Spatial anchors in board-space (aligned 1:1 with BasketAndTray & PlayfieldMesh!)
+  private readonly desktopLeftIdlePos = new THREE.Vector3(-25.8, -44.2, 4.0);
+  private readonly portraitLeftIdlePos = new THREE.Vector3(-23.2, -42.4, 3.8);
   private readonly leftIdlePos = new THREE.Vector3(-25.8, -44.2, 4.0);
   private readonly leftBasketPickPos = new THREE.Vector3(-19.8, -29.8, 4.1);
   private readonly leftFeederDropPos = new THREE.Vector3(-8.2, -29.4, 5.95);
   private readonly leftTrayScoopPos = new THREE.Vector3(-0.6, -37.2, 1.45);
   private readonly leftBasketPourPos = new THREE.Vector3(-19.6, -29.8, 6.2);
 
+  private readonly desktopRightIdlePos = new THREE.Vector3(26.8, -46.2, 2.9);
+  private readonly portraitRightIdlePos = new THREE.Vector3(24.2, -43.6, 2.8);
   private readonly rightIdlePos = new THREE.Vector3(26.8, -46.2, 2.9);
   private readonly rightStartHoverPos = new THREE.Vector3(14.1, -29.7, 6.3);
   private readonly rightStartPressPos = new THREE.Vector3(14.1, -29.7, 5.05);
@@ -181,6 +185,19 @@ export class HandsController {
       curPos: idlePos.clone(),
       curRot: new THREE.Euler(),
     };
+  }
+
+  public setPortraitMode(isPortrait: boolean): void {
+    this.leftIdlePos.copy(isPortrait ? this.portraitLeftIdlePos : this.desktopLeftIdlePos);
+    this.rightIdlePos.copy(isPortrait ? this.portraitRightIdlePos : this.desktopRightIdlePos);
+    if (this.leftAction.kind === 'idle') {
+      this.left.curPos.copy(this.leftIdlePos);
+      this.left.root.position.copy(this.leftIdlePos);
+    }
+    if (this.rightAction.kind === 'idle') {
+      this.right.curPos.copy(this.rightIdlePos);
+      this.right.root.position.copy(this.rightIdlePos);
+    }
   }
 
   public setBallMaterial(kind: BallMaterialKind): void {

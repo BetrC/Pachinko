@@ -54,11 +54,35 @@ export class SceneManager {
 
   private cameraMode: CameraMode = 'seated';
   private aspectRatio = 16 / 9;
+  private viewportW = 1600;
+  private viewportH = 900;
   private readonly isMobileDevice: boolean;
   private currentCamPos = SEATED_CAM_POS.clone();
   private currentCamTarget = SEATED_CAM_TARGET.clone();
   private dramaticZoom = 0;
   private dramaticTargetOffset = new THREE.Vector3();
+
+  // Key 3D hull points of the full cabinet + plunger + protruding payout dish (in board-space)
+  private readonly machineHullBoardPoints: THREE.Vector3[] = [
+    new THREE.Vector3(-30.6, 33.6, 12.2),
+    new THREE.Vector3(30.6, 33.6, 12.2),
+    new THREE.Vector3(-30.6, 24.0, 9.8),
+    new THREE.Vector3(30.6, 24.0, 9.8),
+    new THREE.Vector3(-30.6, -34.2, 5.6),
+    new THREE.Vector3(30.6, -34.2, 5.6),
+    new THREE.Vector3(-30.0, -34.2, -7.8),
+    new THREE.Vector3(30.0, -34.2, -7.8),
+    new THREE.Vector3(29.8, -42.5, 1.8),
+    new THREE.Vector3(-12.2, -45.2, 1.4),
+    new THREE.Vector3(12.2, -45.2, 1.4),
+    new THREE.Vector3(-23.0, -47.2, 3.2),
+    new THREE.Vector3(23.5, -47.2, 3.0),
+  ];
+  private readonly tmpHullWorld = new THREE.Vector3();
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpRight = new THREE.Vector3();
+  private readonly tmpUp = new THREE.Vector3();
+  private readonly tmpDelta = new THREE.Vector3();
 
   constructor(container: HTMLElement, layout: BoardLayout, assets: LoadedPachinkoAssets) {
     this.container = container;
@@ -71,6 +95,8 @@ export class SceneManager {
 
     const initW = container.clientWidth || window.innerWidth;
     const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    this.viewportW = initW;
+    this.viewportH = initH;
     this.aspectRatio = initW / initH;
     const dpr = Math.min(window.devicePixelRatio, 2);
 
@@ -148,7 +174,7 @@ export class SceneManager {
     this.composer.addPass(bloomPass);
     this.composer.addPass(new OutputPass());
 
-    this.updateCameraForAspect(initW / initH);
+    this.updateCameraForAspect(initW, initH);
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -229,6 +255,7 @@ export class SceneManager {
     const rad = (tiltDeg * Math.PI) / 180;
     this.machineGroup.rotation.x = -(Math.PI / 2 - rad);
     this.machineGroup.position.set(0, 1.8, 0);
+    this.machineGroup.updateMatrixWorld(true);
   }
 
   public setCameraMode(mode: CameraMode): void {
@@ -282,37 +309,93 @@ export class SceneManager {
     return null;
   }
 
+  private isPortraitMobileLayout(): boolean {
+    return this.viewportW <= 820 || (this.aspectRatio < 1.0 && this.viewportW <= 1024);
+  }
+
+  private getPortraitSafeInsetsPx(): { top: number; bottom: number } {
+    if (!this.isPortraitMobileLayout()) return { top: 0, bottom: 0 };
+    // Matches the compact top horizontal toolbar (~46px) & bottom thumb dock (~96px)
+    return { top: 52, bottom: 100 };
+  }
+
   /**
-   * Computes exact camera pose for desktop 16:9 AND narrow portrait smartphones (e.g. 390×844):
-   * Guarantees the full 62cm cabinet width (amber basket -> plunger + wrap neon) never clips horizontally
-   * and shifts framing slightly upward on portrait screens to leave clean thumb room for the bottom mobile dock!
+   * Computes exact camera pose for desktop 16:9 AND portrait smartphones of any aspect ratio:
+   * - Desktop (>= 1.05): keeps the exact full-frame Scheme-D2 low-angle seated perspective untouched.
+   * - Portrait / narrow (< 1.05): elevates viewing angle smoothly toward a rich 58° arcade hero view
+   *   so the tall playfield unfolds vertically (zero squashed horizontal strip!), then solves exact
+   *   3D bounding-hull fit horizontally AND vertically inside the unobstructed middle showcase area
+   *   so 100% of the entire cabinet, neon, plunger, payout dish & hands stay completely visible!
    */
   private computeResponsiveCameraPose(outPos: THREE.Vector3, outTarget: THREE.Vector3): void {
-    const basePos = this.cameraMode === 'seated' ? SEATED_CAM_POS : TOPDOWN_CAM_POS;
-    const baseTarget = this.cameraMode === 'seated' ? SEATED_CAM_TARGET : TOPDOWN_CAM_TARGET;
-    outPos.copy(basePos);
-    outTarget.copy(baseTarget);
-
-    if (this.aspectRatio < 1.15) {
-      // Exact horizontal fit math: required half-width 31.8cm inside frustum at current FOV
-      const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
-      const halfTanH = Math.tan(vFovRad * 0.5) * this.aspectRatio;
-      const requiredDist = 32.2 / Math.max(0.08, halfTanH);
-
-      const offset = basePos.clone().sub(baseTarget);
-      const baseDist = offset.length();
-      if (requiredDist > baseDist) {
-        offset.multiplyScalar(requiredDist / baseDist);
-        // On tall portrait phones, slightly elevate angle (+6%) & shift look target slightly downward
-        // so the full cabinet sits crisply in the upper-middle 72% above the thumb dock!
-        if (this.aspectRatio < 0.78 && this.cameraMode === 'seated') {
-          offset.y *= 1.06;
-          outTarget.y -= 1.2;
-          outTarget.z += 2.2;
-        }
-        outPos.copy(outTarget).add(offset);
-      }
+    if (this.aspectRatio >= 1.05) {
+      outPos.copy(this.cameraMode === 'seated' ? SEATED_CAM_POS : TOPDOWN_CAM_POS);
+      outTarget.copy(this.cameraMode === 'seated' ? SEATED_CAM_TARGET : TOPDOWN_CAM_TARGET);
+      return;
     }
+
+    this.machineGroup.updateMatrixWorld(true);
+
+    // Smoothly elevate pitch as viewport narrows into portrait so the tall machine fills the screen
+    // while keeping the 26°-tilted headboard LED large, crisp & dramatic!
+    const portraitBlend = THREE.MathUtils.clamp((1.05 - this.aspectRatio) / 0.42, 0, 1);
+    const elevDeg =
+      this.cameraMode === 'seated'
+        ? THREE.MathUtils.lerp(30, 54, portraitBlend)
+        : THREE.MathUtils.lerp(64, 76, portraitBlend);
+    const elevRad = THREE.MathUtils.degToRad(elevDeg);
+
+    // Camera basis vectors looking from (0, sin, cos) toward target
+    this.tmpDir.set(0, Math.sin(elevRad), Math.cos(elevRad)).normalize();
+    this.tmpRight.set(1, 0, 0);
+    this.tmpUp.set(0, Math.cos(elevRad), -Math.sin(elevRad)).normalize();
+
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const halfTanV = Math.tan(vFovRad * 0.5);
+    const halfTanH = halfTanV * this.aspectRatio;
+
+    const insets = this.getPortraitSafeInsetsPx();
+    const safeH = Math.max(200, this.viewportH - insets.top - insets.bottom);
+    const maxNdcX = 0.982;
+    const maxNdcY = (safeH / Math.max(1, this.viewportH)) * 0.96;
+
+    // Start at machine visual centroid, then run 3 exact projection-centering passes
+    outTarget.set(0, 2.5, 5.5);
+    let dist = 140;
+
+    for (let iter = 0; iter < 3; iter++) {
+      let reqDist = 65;
+      for (const localPt of this.machineHullBoardPoints) {
+        this.tmpHullWorld.copy(localPt).applyMatrix4(this.machineGroup.matrixWorld);
+        this.tmpDelta.copy(this.tmpHullWorld).sub(outTarget);
+        const along = this.tmpDelta.dot(this.tmpDir);
+        const u = Math.abs(this.tmpDelta.dot(this.tmpRight));
+        const v = Math.abs(this.tmpDelta.dot(this.tmpUp));
+        const dH = along + u / Math.max(0.05, halfTanH * maxNdcX);
+        const dV = along + v / Math.max(0.05, halfTanV * maxNdcY);
+        if (dH > reqDist) reqDist = dH;
+        if (dV > reqDist) reqDist = dV;
+      }
+      dist = reqDist;
+
+      // Measure actual min/max projected vertical NDC and shift target along camUp to dead-center it!
+      let minNdcY = Infinity;
+      let maxNdcYActual = -Infinity;
+      for (const localPt of this.machineHullBoardPoints) {
+        this.tmpHullWorld.copy(localPt).applyMatrix4(this.machineGroup.matrixWorld);
+        this.tmpDelta.copy(this.tmpHullWorld).sub(outTarget);
+        const depth = Math.max(10, dist - this.tmpDelta.dot(this.tmpDir));
+        const v = this.tmpDelta.dot(this.tmpUp);
+        const ndcY = v / (depth * halfTanV);
+        if (ndcY < minNdcY) minNdcY = ndcY;
+        if (ndcY > maxNdcYActual) maxNdcYActual = ndcY;
+      }
+      const centerErrNdc = (minNdcY + maxNdcYActual) * 0.5;
+      const worldShift = centerErrNdc * dist * halfTanV;
+      outTarget.addScaledVector(this.tmpUp, worldShift);
+    }
+
+    outPos.copy(outTarget).addScaledVector(this.tmpDir, dist);
   }
 
   public renderFrame(dt: number, timeSec: number): void {
@@ -321,9 +404,10 @@ export class SceneManager {
     this.computeResponsiveCameraPose(desiredPos, desiredTarget);
 
     if (this.dramaticZoom > 0 && this.cameraMode === 'seated') {
-      desiredPos.z -= 12.0;
-      desiredPos.y -= 5.0;
-      desiredTarget.add(this.dramaticTargetOffset);
+      const zoomScale = this.aspectRatio < 0.85 ? 0.45 : 1.0;
+      desiredPos.z -= 12.0 * zoomScale;
+      desiredPos.y -= 5.0 * zoomScale;
+      desiredTarget.addScaledVector(this.dramaticTargetOffset, zoomScale);
     }
 
     const shakeMag = this.juice.shakeIntensity * 0.85;
@@ -345,11 +429,18 @@ export class SceneManager {
     this.composer.render();
   }
 
-  private updateCameraForAspect(aspect: number): void {
+  private updateCameraForAspect(w: number, h: number): void {
+    this.viewportW = w;
+    this.viewportH = h;
+    const aspect = w / Math.max(1, h);
     this.aspectRatio = aspect;
-    if (aspect < 0.85) {
-      // Portrait phone: balanced 34° FOV (zero fisheye distortion) paired with exact distance pullback
-      this.camera.fov = 34.0;
+
+    const isPortrait = aspect < 0.92;
+    this.hands.setPortraitMode(isPortrait);
+
+    if (aspect < 0.92) {
+      // Portrait phone: architectural 30° lens avoids wide-angle distortion so headboard & console both read large
+      this.camera.fov = 30.0;
     } else if (aspect < 16 / 9) {
       const fovBoost = Math.min(8.5, (16 / 9 - aspect) * 10);
       this.camera.fov = 27.5 + fovBoost;
@@ -357,6 +448,15 @@ export class SceneManager {
       this.camera.fov = 27.5;
     }
     this.camera.aspect = aspect;
+
+    // Shift frustum vertically on portrait so the full machine sits dead-center between top toolbar & bottom dock
+    const insets = this.getPortraitSafeInsetsPx();
+    const yShiftPx = (insets.bottom - insets.top) * 0.5;
+    if (Math.abs(yShiftPx) > 0.5) {
+      this.camera.setViewOffset(w, h, 0, yShiftPx, w, h);
+    } else {
+      this.camera.clearViewOffset();
+    }
     this.camera.updateProjectionMatrix();
 
     // Snap camera immediately on first layout / orientation change so portrait boots cleanly centered!
@@ -373,7 +473,7 @@ export class SceneManager {
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
-    this.updateCameraForAspect(w / h);
+    this.updateCameraForAspect(w, h);
   }
 
   public dispose(): void {

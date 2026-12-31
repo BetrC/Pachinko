@@ -812,17 +812,17 @@ body,
   /* Transform left vertical rail into a sleek compact top horizontal pill bar cleanly above the machine */
   .d2-rail-left {
     left: 50%;
-    top: calc(10px + env(safe-area-inset-top));
+    top: calc(6px + env(safe-area-inset-top));
     transform: translateX(-50%);
     width: auto;
     height: auto;
     flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    padding: 5px 10px;
+    gap: 3px;
+    padding: 4px 8px;
     border-radius: 999px;
-    max-width: calc(100vw - 16px);
+    max-width: calc(100vw - 12px);
   }
 
   .d2-rail-left .d2-dot-stack {
@@ -830,40 +830,40 @@ body,
   }
 
   .d2-rail-left .d2-icon-btn {
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
     flex: 0 0 auto;
   }
 
   /* Reposition help popover cleanly under top bar on portrait mobile */
   .help-popover {
     left: 50%;
-    top: calc(62px + env(safe-area-inset-top));
+    top: calc(54px + env(safe-area-inset-top));
     transform: translateX(-50%);
     width: min(340px, calc(100vw - 24px));
   }
 
-  /* Ergonomic Portrait Bottom Thumb-Zone Action Dock */
+  /* Slimmer Portrait Bottom Thumb-Zone Action Dock — maximizes middle 3D machine showcase height */
   .mobile-dock {
     position: absolute;
-    left: 12px;
-    right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    left: 10px;
+    right: 10px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px 12px;
-    border-radius: 20px;
-    background: rgba(16, 15, 14, 0.88);
-    backdrop-filter: blur(16px);
+    gap: 6px;
+    padding: 7px 10px 9px;
+    border-radius: 18px;
+    background: rgba(16, 15, 14, 0.86);
+    backdrop-filter: blur(14px);
     border: 1px solid rgba(255, 244, 228, 0.16);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
     z-index: 18;
   }
 
   .mobile-status-strip {
     text-align: center;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     color: #bfb8ad;
     letter-spacing: 0.02em;
@@ -886,15 +886,15 @@ body,
 
   .mobile-btn-row {
     display: grid;
-    grid-template-columns: 76px 76px 1fr;
-    gap: 8px;
+    grid-template-columns: 70px 70px 1fr;
+    gap: 7px;
   }
 
   .m-btn {
     position: relative;
     overflow: hidden;
-    height: 60px;
-    border-radius: 14px;
+    height: 52px;
+    border-radius: 13px;
     border: 1px solid rgba(255, 244, 228, 0.18);
     background: rgba(255, 255, 255, 0.07);
     color: #f6f1e8;
