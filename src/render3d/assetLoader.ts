@@ -38,15 +38,16 @@ export function loadPachinkoAssets(): Promise<LoadedPachinkoAssets> {
   if (!cachedAssetsPromise) {
     const gltfLoader = new GLTFLoader();
     const texLoader = new THREE.TextureLoader();
+    const assetUrl = (relPath: string) => `${import.meta.env.BASE_URL}${relPath}`;
 
     cachedAssetsPromise = Promise.all([
-      gltfLoader.loadAsync('/models/cabinet.glb'),
-      gltfLoader.loadAsync('/models/pin_unit.glb'),
-      gltfLoader.loadAsync('/models/plunger.glb'),
-      gltfLoader.loadAsync('/models/button_unit.glb'),
-      gltfLoader.loadAsync('/models/hands.glb'),
-      loadTexture(texLoader, '/textures/playfield_d2.jpg', { srgb: true }),
-      loadTexture(texLoader, '/textures/cabinet_ao.png', {
+      gltfLoader.loadAsync(assetUrl('models/cabinet.glb')),
+      gltfLoader.loadAsync(assetUrl('models/pin_unit.glb')),
+      gltfLoader.loadAsync(assetUrl('models/plunger.glb')),
+      gltfLoader.loadAsync(assetUrl('models/button_unit.glb')),
+      gltfLoader.loadAsync(assetUrl('models/hands.glb')),
+      loadTexture(texLoader, assetUrl('textures/playfield_d2.jpg'), { srgb: true }),
+      loadTexture(texLoader, assetUrl('textures/cabinet_ao.png'), {
         srgb: false,
         flipY: false,
         channel: 1,
