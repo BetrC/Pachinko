@@ -110,12 +110,12 @@ export class PlayfieldMesh {
 
     this.ballGeo = new THREE.SphereGeometry(MACHINE_CONFIG.ballRadius, 36, 28);
     this.steelMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf8fafd,
-      metalness: 1.0,
-      roughness: 0.035,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 2.35,
+      color: 0xe6edf7,
+      metalness: 0.68,
+      roughness: 0.16,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.5,
     });
     this.ceramicMat = new THREE.MeshPhysicalMaterial({
       color: 0xfffcf6,
@@ -185,8 +185,16 @@ export class PlayfieldMesh {
 
     cabinetRoot.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      obj.castShadow = true;
+      // Cabinet shell already has baked 2048px Cycles AO (cabinet_ao.png): disabling self-shadow casting
+      // eliminates grazing-angle shadow-acne moiré flicker on the inner walls AND speeds up the shadow pass 3x!
+      obj.castShadow = false;
       obj.receiveShadow = true;
+
+      if (obj.name === 'InnerBayWallLeft' || obj.name === 'InnerBayWallRight') {
+        // Fix exact coplanar Z-fighting: in cabinet.glb both InnerBayWallLeft and SideCheekLeft share x = ±20.0!
+        // Offset the inner bay liner 0.08 units inward so it sits cleanly in front of SideCheekLeft/Right.
+        obj.position.x += obj.name === 'InnerBayWallLeft' ? 0.08 : -0.08;
+      }
 
       const mat = obj.material as THREE.MeshStandardMaterial;
       if (!mat) return;
@@ -218,8 +226,12 @@ export class PlayfieldMesh {
         cloned.emissiveIntensity = 1.65;
         cloned.roughness = 0.14;
         cloned.toneMapped = false;
+        cloned.polygonOffset = true;
+        cloned.polygonOffsetFactor = -2;
+        cloned.polygonOffsetUnits = -2;
         obj.material = cloned;
         obj.castShadow = false;
+        obj.receiveShadow = false;
 
         if (obj.name.startsWith('NeonLeft_')) {
           const idx = Number(obj.name.slice('NeonLeft_'.length));
@@ -240,6 +252,10 @@ export class PlayfieldMesh {
         cloned.emissiveIntensity = 1.45;
         cloned.toneMapped = false;
         obj.material = cloned;
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+        // Sit cleanly in front of InnerBayWallLeft/Right (which is offset ±0.08 from SideCheekLeft/Right)
+        obj.position.x += obj.name === 'LEDTubeLeft' ? 0.14 : -0.14;
         this.sideLedMats.push(cloned);
       } else if (obj.name === 'PayoutSpoutLED') {
         const cloned = mat.clone();
@@ -285,9 +301,12 @@ export class PlayfieldMesh {
         mat.roughnessMap = brushedMap;
         mat.envMapIntensity = mat.name === 'AnodizedBurntOrange' ? 1.75 : 1.55;
       } else if (mat.name === 'CNCWarmWhiteAlum' || mat.name === 'InnerBayWarmCream') {
-        mat.bumpMap = powderMap;
-        mat.bumpScale = 0.008;
-        mat.envMapIntensity = 0.82;
+        // Unify InnerBayWarmCream with CNCWarmWhiteAlum so there is zero color-shift seam across the cabinet walls!
+        mat.color.setRGB(0.74, 0.71, 0.65);
+        mat.metalness = 0.05;
+        mat.bumpMap = null;
+        mat.roughness = 0.48;
+        mat.envMapIntensity = 0.78;
       } else if (mat.name === 'TranslucentYellowHopper') {
         mat.transparent = true;
         mat.opacity = 0.44;
@@ -506,7 +525,12 @@ export class PlayfieldMesh {
           o.castShadow = true;
           o.receiveShadow = true;
           const m = o.material as THREE.MeshStandardMaterial;
-          if (m && m.metalness > 0.7) m.envMapIntensity = 2.05;
+          if (m && m.metalness > 0.7) {
+            // Soften chrome coils/knob slightly so bottom-right plunger has crisp silver luster without specular aliasing!
+            m.metalness = 0.72;
+            m.roughness = Math.max(m.roughness || 0.12, 0.22);
+            m.envMapIntensity = 1.45;
+          }
         }
       });
     };

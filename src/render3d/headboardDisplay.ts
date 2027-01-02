@@ -128,7 +128,7 @@ export class HeadboardDisplay {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fff8ec';
     ctx.font = '900 78px "Microsoft YaHei", "Segoe UI", sans-serif';
-    ctx.fillText('欢乐弹珠球', w * 0.5 + 18, 148);
+    ctx.fillText('快乐弹珠球', w * 0.5 + 18, 148);
     ctx.restore();
 
     const lineGrad = ctx.createLinearGradient(28, 0, w - 28, 0);

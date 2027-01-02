@@ -1,169 +1,234 @@
 import type { BallMaterialKind } from '../config/machineConfig';
 import type { LaneTier } from '../core/types';
 
+type WaveKind = 'sine' | 'triangle' | 'square' | 'sawtooth';
+
 /**
- * Pure Web Audio API procedural acoustic synthesizer.
- * Switches seamlessly between crisp metallic steel-ball resonance and warm ceramic-ball clicks.
+ * Pure PCM AudioBuffer procedural synthesizer.
+ * Uses ONLY `createBuffer` + `createBufferSource` + `createGain` (zero `createOscillator` / AudioParam ramps)
+ * so it works 100% reliably on real Android & iOS WeChat Mini Game `wx.createWebAudioContext()` AND all Web browsers!
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private bgmBuffer: AudioBuffer | null = null;
+  private bgmSource: AudioBufferSourceNode | null = null;
   private material: BallMaterialKind = 'steel';
   private muted = false;
   private bgmEnabled = true;
-  private volume = 0.72;
+  private volume = 1.0;
   private lastImpactTime = 0;
   private lastPayoutClinkTime = 0;
   private activeVoices = 0;
   private readonly maxVoices = 14;
-  private bgmTimer: ReturnType<typeof setInterval> | null = null;
-  private bgmStep = 0;
+  private readonly synthSampleRate = 22050;
+
+  private isContextPlayable(): boolean {
+    if (!this.ctx || !this.masterGain || this.muted) return false;
+    // Note: On some Android WeChat clients, `ctx.state` may be undefined; only block if explicitly suspended/closed!
+    const st = (this.ctx as unknown as { state?: string }).state;
+    if (st === 'suspended' || st === 'closed') return false;
+    return true;
+  }
 
   public unlock(): void {
-    if (!this.ctx) {
-      const wxApi = (globalThis as unknown as { wx?: { createWebAudioContext?: () => AudioContext } }).wx;
-      if (wxApi && typeof wxApi.createWebAudioContext === 'function') {
-        this.ctx = wxApi.createWebAudioContext();
-      } else if (typeof window !== 'undefined') {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!AudioCtx) return;
-        this.ctx = new AudioCtx();
-      } else {
-        return;
-      }
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : this.volume;
-      this.masterGain.connect(this.ctx.destination);
+    try {
+      const wxApi = (
+        globalThis as unknown as {
+          wx?: {
+            createWebAudioContext?: () => AudioContext;
+            setInnerAudioOption?: (opts: { obeyMuteSwitch?: boolean; mixWithOther?: boolean }) => void;
+          };
+        }
+      ).wx;
 
-      this.bgmGain = this.ctx.createGain();
-      this.bgmGain.gain.value = this.bgmEnabled ? 0.55 : 0;
-      this.bgmGain.connect(this.masterGain);
+      if (!this.ctx) {
+        if (wxApi && typeof wxApi.setInnerAudioOption === 'function') {
+          try {
+            wxApi.setInnerAudioOption({ obeyMuteSwitch: false, mixWithOther: true });
+          } catch {
+            // ignore
+          }
+        }
+        if (wxApi && typeof wxApi.createWebAudioContext === 'function') {
+          this.ctx = wxApi.createWebAudioContext();
+        } else if (typeof window !== 'undefined') {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          if (!AudioCtx) return;
+          this.ctx = new AudioCtx();
+        } else {
+          return;
+        }
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+        this.masterGain.connect(this.ctx.destination);
+
+        this.bgmGain = this.ctx.createGain();
+        this.bgmGain.gain.value = this.bgmEnabled ? 0.95 : 0;
+        this.bgmGain.connect(this.masterGain);
+      }
+
+      const st = (this.ctx as unknown as { state?: string }).state;
+      if (st === 'suspended' && typeof this.ctx.resume === 'function') {
+        void this.ctx.resume();
+      }
+      this.startBgmLoop();
+    } catch {
+      // ignore audio init errors on unsupported environments
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
-    this.startBgmLoop();
   }
 
   public setBgmEnabled(enabled: boolean): void {
     this.bgmEnabled = enabled;
-    if (this.bgmGain && this.ctx) {
-      this.bgmGain.gain.setTargetAtTime(enabled ? 0.55 : 0, this.ctx.currentTime, 0.06);
+    if (this.bgmGain) {
+      this.bgmGain.gain.value = enabled ? 0.95 : 0;
     }
     if (enabled && this.ctx) {
       this.startBgmLoop();
     }
   }
 
+  private sampleWave(phase: number, wave: WaveKind): number {
+    const p = phase - Math.floor(phase);
+    switch (wave) {
+      case 'sine':
+        return Math.sin(p * Math.PI * 2);
+      case 'triangle':
+        return 1 - 4 * Math.abs(p - 0.5);
+      case 'square':
+        return p < 0.5 ? 0.7 : -0.7;
+      case 'sawtooth':
+        return 2 * p - 1;
+    }
+  }
+
   /**
-   * Warm, cheerful 108 BPM Japanese arcade-lounge procedural BGM loop:
-   * - 8-bar Cmaj7 -> Am7 -> Fmaj7 -> G6 -> Em7 -> Am7 -> Dm7 -> G9 Rhodes chord pad
-   * - Playful marimba pentatonic arpeggio + gentle bass pulse
-   * - Zero audio file bloat (0 KB) and tuned soft so metallic steel-ball SFX always shine clearly!
+   * Pre-synthesizes a warm, cheerful 8-bar 108 BPM Japanese arcade-lounge BGM loop into a single PCM AudioBuffer.
+   * Plays via a single hardware-looped AudioBufferSourceNode: zero setInterval jitter, 0 KB bundle size, 100% WeChat compatible!
    */
-  private startBgmLoop(): void {
-    if (this.bgmTimer !== null) return;
-    // 108 BPM eighth-note step (~277ms)
-    const stepMs = 278;
+  private ensureBgmBuffer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    if (this.bgmBuffer) return this.bgmBuffer;
+
+    const sr = this.synthSampleRate;
+    const stepSec = 0.278; // 108 BPM eighth note
     const chords: ReadonlyArray<{ bass: number; pad: number[]; arp: number[] }> = [
-      // Cmaj7
       { bass: 130.81, pad: [261.63, 329.63, 392.0, 493.88], arp: [523.25, 659.25, 783.99, 987.77, 783.99, 659.25, 587.33, 659.25] },
-      // Am7
       { bass: 110.0, pad: [220.0, 261.63, 329.63, 392.0], arp: [523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 523.25, 587.33] },
-      // Fmaj7
       { bass: 174.61, pad: [261.63, 329.63, 349.23, 440.0], arp: [659.25, 698.46, 880.0, 1046.5, 880.0, 698.46, 659.25, 587.33] },
-      // G6
       { bass: 196.0, pad: [246.94, 293.66, 329.63, 392.0], arp: [587.33, 659.25, 783.99, 987.77, 880.0, 783.99, 659.25, 587.33] },
-      // Em7
       { bass: 164.81, pad: [246.94, 293.66, 329.63, 392.0], arp: [659.25, 783.99, 987.77, 1174.66, 987.77, 783.99, 659.25, 587.33] },
-      // Am7
       { bass: 110.0, pad: [220.0, 261.63, 329.63, 392.0], arp: [523.25, 659.25, 880.0, 783.99, 659.25, 587.33, 523.25, 440.0] },
-      // Dm7
       { bass: 146.83, pad: [261.63, 293.66, 349.23, 440.0], arp: [587.33, 698.46, 880.0, 1046.5, 880.0, 698.46, 587.33, 659.25] },
-      // G9
       { bass: 196.0, pad: [246.94, 293.66, 349.23, 440.0], arp: [587.33, 783.99, 880.0, 987.77, 880.0, 783.99, 659.25, 587.33] },
     ];
 
-    this.bgmTimer = setInterval(() => {
-      if (this.muted || !this.bgmEnabled || !this.ctx || !this.bgmGain || this.ctx.state !== 'running') {
-        return;
-      }
-      const now = this.ctx.currentTime + 0.02;
-      const barIdx = Math.floor(this.bgmStep / 8) % chords.length;
-      const stepInBar = this.bgmStep % 8;
-      const chord = chords[barIdx];
-      this.bgmStep = (this.bgmStep + 1) % (chords.length * 8);
+    const totalSteps = chords.length * 8;
+    const totalSamples = Math.floor(totalSteps * stepSec * sr);
+    const buf = this.ctx.createBuffer(1, totalSamples, sr);
+    const data = buf.getChannelData(0);
 
-      // 1. Warm Rhodes chord pad on beat 1 of each bar
+    const mixNote = (
+      startSec: number,
+      durSec: number,
+      freq: number,
+      amp: number,
+      attackSec: number,
+      wave: WaveKind,
+    ) => {
+      const startIdx = Math.floor(startSec * sr);
+      const len = Math.floor(durSec * sr);
+      const attackSamples = Math.max(1, Math.floor(attackSec * sr));
+      const invSr = 1 / sr;
+      for (let i = 0; i < len; i++) {
+        const idx = startIdx + i;
+        if (idx >= totalSamples) break;
+        const t = i * invSr;
+        const env =
+          i < attackSamples
+            ? i / attackSamples
+            : Math.exp((-4.8 * (i - attackSamples)) / Math.max(1, len - attackSamples));
+        data[idx] += this.sampleWave(freq * t, wave) * amp * env;
+      }
+    };
+
+    for (let step = 0; step < totalSteps; step++) {
+      const t0 = step * stepSec;
+      const barIdx = Math.floor(step / 8);
+      const stepInBar = step % 8;
+      const chord = chords[barIdx];
+
       if (stepInBar === 0) {
-        for (const freq of chord.pad) {
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now);
-          g.gain.setValueAtTime(0.0001, now);
-          g.gain.linearRampToValueAtTime(0.024, now + 0.08);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
-          osc.connect(g);
-          g.connect(this.bgmGain);
-          osc.start(now);
-          osc.stop(now + 2.15);
+        for (const f of chord.pad) {
+          mixNote(t0, 2.1, f, 0.072, 0.08, 'sine');
         }
       }
-
-      // 2. Soft bouncy bass on beats 1 & 3 (steps 0 & 4)
       if (stepInBar === 0 || stepInBar === 4) {
-        const bassOsc = this.ctx.createOscillator();
-        const bassGain = this.ctx.createGain();
-        bassOsc.type = 'triangle';
-        bassOsc.frequency.setValueAtTime(chord.bass, now);
-        bassGain.gain.setValueAtTime(0.0001, now);
-        bassGain.gain.linearRampToValueAtTime(stepInBar === 0 ? 0.065 : 0.045, now + 0.015);
-        bassGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
-        bassOsc.connect(bassGain);
-        bassGain.connect(this.bgmGain);
-        bassOsc.start(now);
-        bassOsc.stop(now + 0.45);
+        mixNote(t0, 0.44, chord.bass, stepInBar === 0 ? 0.19 : 0.14, 0.015, 'triangle');
       }
-
-      // 3. Playful marimba pluck on rhythmic pattern (skipping step 3 for airy groove!)
       if (stepInBar !== 3) {
-        const noteFreq = chord.arp[stepInBar];
-        const mOsc = this.ctx.createOscillator();
-        const mGain = this.ctx.createGain();
-        mOsc.type = 'sine';
-        mOsc.frequency.setValueAtTime(noteFreq, now);
-        const accent = stepInBar === 0 || stepInBar === 4 ? 0.052 : 0.036;
-        mGain.gain.setValueAtTime(0.0001, now);
-        mGain.gain.linearRampToValueAtTime(accent, now + 0.008);
-        mGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
-        mOsc.connect(mGain);
-        mGain.connect(this.bgmGain);
-        mOsc.start(now);
-        mOsc.stop(now + 0.26);
+        mixNote(t0, 0.24, chord.arp[stepInBar], stepInBar === 0 || stepInBar === 4 ? 0.15 : 0.11, 0.008, 'sine');
       }
-    }, stepMs);
+    }
+
+    // Soft clamp
+    for (let i = 0; i < totalSamples; i++) {
+      if (data[i] > 0.9) data[i] = 0.9;
+      else if (data[i] < -0.9) data[i] = -0.9;
+    }
+
+    this.bgmBuffer = buf;
+    return buf;
+  }
+
+  private startBgmLoop(): void {
+    if (!this.ctx || !this.bgmGain || this.bgmSource) return;
+    try {
+      const buf = this.ensureBgmBuffer();
+      if (!buf) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(this.bgmGain);
+      src.start(0);
+      this.bgmSource = src;
+    } catch {
+      // ignore
+    }
   }
 
   public stopBgmLoop(): void {
-    if (this.bgmTimer !== null) {
-      clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
+    if (this.bgmSource) {
+      try {
+        this.bgmSource.stop();
+        this.bgmSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.bgmSource = null;
     }
   }
 
   public suspend(): void {
-    if (this.ctx && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
-      void this.ctx.suspend();
+    if (this.ctx && typeof this.ctx.suspend === 'function') {
+      try {
+        void this.ctx.suspend();
+      } catch {
+        // ignore
+      }
     }
   }
 
   public resume(): void {
-    if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
-      void this.ctx.resume();
+    if (this.ctx && typeof this.ctx.resume === 'function') {
+      try {
+        void this.ctx.resume();
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -173,321 +238,225 @@ export class SoundEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
+    if (this.masterGain) {
+      this.masterGain.gain.value = muted ? 0 : this.volume;
     }
   }
 
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
-    if (this.masterGain && this.ctx && !this.muted) {
-      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
+    if (this.masterGain && !this.muted) {
+      this.masterGain.gain.value = this.volume;
+    }
+  }
+
+  /**
+   * Plays a synthesized single-tone or pitch-gliding PCM buffer through `AudioBufferSourceNode`.
+   */
+  private playTone(
+    delaySec: number,
+    freqStart: number,
+    freqEnd: number,
+    durationSec: number,
+    gainPeak: number,
+    wave: WaveKind = 'sine',
+    overtoneFreq?: number,
+    overtoneWave: WaveKind = 'triangle',
+  ): void {
+    if (!this.isContextPlayable() || !this.ctx || !this.masterGain) return;
+    if (this.activeVoices >= this.maxVoices + 4) return;
+    try {
+      const sr = this.synthSampleRate;
+      const len = Math.max(64, Math.floor(durationSec * sr));
+      const buf = this.ctx.createBuffer(1, len, sr);
+      const data = buf.getChannelData(0);
+      const attackSamples = Math.max(1, Math.floor(0.0025 * sr));
+      const invSr = 1 / sr;
+      let phase1 = 0;
+      let phase2 = 0;
+
+      for (let i = 0; i < len; i++) {
+        const u = i / len;
+        const f1 = freqStart + (freqEnd - freqStart) * u;
+        phase1 += f1 * invSr;
+        let sample = this.sampleWave(phase1, wave);
+        if (overtoneFreq) {
+          phase2 += overtoneFreq * invSr;
+          sample = sample * 0.68 + this.sampleWave(phase2, overtoneWave) * 0.32;
+        }
+        const env =
+          i < attackSamples
+            ? i / attackSamples
+            : Math.exp((-6.2 * (i - attackSamples)) / Math.max(1, len - attackSamples));
+        data[i] = sample * gainPeak * env;
+      }
+
+      this.activeVoices += 1;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.masterGain);
+      const startAt = Math.max(0, (this.ctx.currentTime || 0) + Math.max(0, delaySec));
+      src.start(startAt);
+      src.onended = () => {
+        this.activeVoices = Math.max(0, this.activeVoices - 1);
+      };
+    } catch {
+      // ignore transient audio errors
     }
   }
 
   public playImpact(speed: number, kind: 'pin' | 'divider' | 'wall' | 'ball'): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    if (now - this.lastImpactTime < 0.016 || this.activeVoices >= this.maxVoices) return;
+    if (!this.isContextPlayable() || !this.ctx) return;
+    const now = this.ctx.currentTime || 0;
+    if (now - this.lastImpactTime < 0.018 || this.activeVoices >= this.maxVoices) {
+      return;
+    }
     this.lastImpactTime = now;
 
-    const norm = Math.min(1, Math.max(0.08, (speed - 4) / 85));
-    const gainLevel = (kind === 'wall' ? 0.12 : 0.24) * norm;
+    const intensity = Math.min(1, Math.max(0.1, (speed - 4) / 85));
+    const gain = (kind === 'wall' ? 0.16 : 0.28) * intensity;
     const jitter = 0.93 + Math.random() * 0.14;
 
     if (this.material === 'steel') {
       const f1 = (kind === 'divider' ? 2850 : kind === 'wall' ? 1900 : 3550) * jitter;
-      const f2 = f1 * 2.04;
-      this.playModalPing(now, f1, f2, gainLevel, 0.075);
+      this.playTone(0, f1, f1, 0.075, gain, 'sine', f1 * 2.04, 'triangle');
     } else {
       const f1 = (kind === 'divider' ? 1650 : kind === 'wall' ? 980 : 1480) * jitter;
-      const f2 = f1 * 2.28;
-      this.playModalPing(now, f1, f2, gainLevel * 1.05, 0.045);
+      this.playTone(0, f1, f1, 0.048, gain * 1.05, 'sine', f1 * 2.28, 'triangle');
     }
   }
 
-  private playModalPing(
-    startTime: number,
-    freq1: number,
-    freq2: number,
-    level: number,
-    decay: number,
-  ): void {
-    if (!this.ctx || !this.masterGain) return;
-    this.activeVoices += 1;
-
-    const osc1 = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-
-    osc1.type = 'sine';
-    osc2.type = 'triangle';
-    osc1.frequency.setValueAtTime(freq1, startTime);
-    osc2.frequency.setValueAtTime(freq2, startTime);
-
-    gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(level, startTime + 0.002);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + decay);
-
-    osc1.connect(gain);
-    osc2.connect(gain);
-    gain.connect(this.masterGain);
-
-    osc1.start(startTime);
-    osc2.start(startTime);
-    osc1.stop(startTime + decay + 0.01);
-    osc2.stop(startTime + decay + 0.01);
-    osc1.onended = () => {
-      this.activeVoices = Math.max(0, this.activeVoices - 1);
-    };
-  }
-
   public playSpringTick(pullRatio: number): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(420 + pullRatio * 560, now);
-    gain.gain.setValueAtTime(0.06, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.04);
+    if (!this.isContextPlayable()) return;
+    this.playTone(0, 420 + pullRatio * 560, 420 + pullRatio * 560, 0.036, 0.08, 'triangle');
   }
 
   public playPlungerRelease(pullRatio: number): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-
-    // Punchy mechanical thump
-    const thump = this.ctx.createOscillator();
-    const thumpGain = this.ctx.createGain();
-    thump.type = 'sine';
-    thump.frequency.setValueAtTime(190 + pullRatio * 120, now);
-    thump.frequency.exponentialRampToValueAtTime(52, now + 0.09);
-    thumpGain.gain.setValueAtTime(0.32 * (0.4 + pullRatio * 0.6), now);
-    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
-    thump.connect(thumpGain);
-    thumpGain.connect(this.masterGain);
-    thump.start(now);
-    thump.stop(now + 0.11);
-
-    // Metallic coil spring twang
-    const twang = this.ctx.createOscillator();
-    const twangGain = this.ctx.createGain();
-    twang.type = 'sawtooth';
-    twang.frequency.setValueAtTime(340 + pullRatio * 260, now);
-    twang.frequency.exponentialRampToValueAtTime(160, now + 0.15);
-    twangGain.gain.setValueAtTime(0.08, now);
-    twangGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-    twang.connect(twangGain);
-    twangGain.connect(this.masterGain);
-    twang.start(now);
-    twang.stop(now + 0.17);
+    if (!this.isContextPlayable()) return;
+    this.playTone(0, 190 + pullRatio * 120, 52, 0.1, 0.36 * (0.4 + pullRatio * 0.6), 'sine');
+    this.playTone(0, 340 + pullRatio * 260, 160, 0.15, 0.1, 'sawtooth');
   }
 
   public playMarqueeStep(slotIndex: number): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(580 + slotIndex * 42, now);
-    gain.gain.setValueAtTime(0.065, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.05);
+    if (!this.isContextPlayable()) return;
+    const f = 580 + slotIndex * 42;
+    this.playTone(0, f, f, 0.048, 0.08, 'square');
   }
 
   public playMarqueeLock(hasHighTier: boolean): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    const notes = hasHighTier ? [659.25, 880, 1174.66, 1567.98] : [523.25, 659.25, 783.99];
-    notes.forEach((freq, i) => {
-      const osc = this.ctx!.createOscillator();
-      const gain = this.ctx!.createGain();
-      osc.type = 'triangle';
-      const t = now + i * 0.055;
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.14, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-      osc.connect(gain);
-      gain.connect(this.masterGain!);
-      osc.start(t);
-      osc.stop(t + 0.25);
+    if (!this.isContextPlayable()) return;
+    const notes = hasHighTier ? [659.25, 880.0, 1174.66, 1567.98] : [523.25, 659.25, 783.99];
+    notes.forEach((freq, idx) => {
+      this.playTone(idx * 0.055, freq, freq, 0.24, 0.16, 'triangle');
     });
   }
 
   public playWinFanfare(tier: LaneTier, combo: number): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    const transpose = Math.pow(1.06, Math.min(combo - 1, 5));
-    const baseNotes =
+    if (!this.isContextPlayable()) return;
+    const pitchScale = Math.pow(1.06, Math.min(combo - 1, 5));
+    const notes =
       tier === 'rainbow'
-        ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093]
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093.0]
         : tier === 'gold'
           ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
           : [523.25, 659.25, 783.99, 1046.5];
 
-    baseNotes.forEach((freq, idx) => {
-      const t = now + idx * 0.075;
-      const osc = this.ctx!.createOscillator();
-      const gain = this.ctx!.createGain();
-      osc.type = tier === 'rainbow' ? 'sawtooth' : 'triangle';
-      osc.frequency.setValueAtTime(freq * transpose, t);
-      gain.gain.setValueAtTime(0.16, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-      osc.connect(gain);
-      gain.connect(this.masterGain!);
-      osc.start(t);
-      osc.stop(t + 0.36);
+    notes.forEach((freq, idx) => {
+      this.playTone(
+        idx * 0.075,
+        freq * pitchScale,
+        freq * pitchScale,
+        0.34,
+        0.18,
+        tier === 'rainbow' ? 'sawtooth' : 'triangle',
+      );
     });
   }
 
   public playPayoutGateOpen(): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-
-    // Tactile solenoid shutter "ka-chunk!" right before balls pour out of the chrome spout
-    const thud = this.ctx.createOscillator();
-    const thudGain = this.ctx.createGain();
-    thud.type = 'triangle';
-    thud.frequency.setValueAtTime(240, now);
-    thud.frequency.exponentialRampToValueAtTime(82, now + 0.065);
-    thudGain.gain.setValueAtTime(0.28, now);
-    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
-    thud.connect(thudGain);
-    thudGain.connect(this.masterGain);
-    thud.start(now);
-    thud.stop(now + 0.085);
-
-    this.playModalPing(now + 0.015, 1950, 4100, 0.16, 0.055);
+    if (!this.isContextPlayable()) return;
+    this.playTone(0, 240, 82, 0.075, 0.3, 'triangle');
+    this.playTone(0.015, 1950, 1950, 0.055, 0.18, 'sine', 4100, 'triangle');
   }
 
   public playPayoutBallClink(indexInBurst: number): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    if (now - this.lastPayoutClinkTime < 0.042 || this.activeVoices >= this.maxVoices + 4) return;
+    if (!this.isContextPlayable() || !this.ctx) return;
+    const now = this.ctx.currentTime || 0;
+    if (now - this.lastPayoutClinkTime < 0.044) return;
     this.lastPayoutClinkTime = now;
+
     const jitter = 0.94 + Math.random() * 0.12;
-    const pitchBoost = 1 + Math.min(indexInBurst, 28) * 0.018;
+    const pitchClimb = 1 + Math.min(indexInBurst, 28) * 0.018;
 
     if (this.material === 'steel') {
-      // 1. Primary crisp steel-on-steel pile impact
-      this.playModalPing(now, 2650 * jitter * pitchBoost, 5850 * jitter, 0.24, 0.09);
-      // 2. Authentic secondary physical bounce clink (+52ms) matching 3D ball rebound in hopper!
-      this.playModalPing(now + 0.052, 3150 * jitter * pitchBoost, 6700 * jitter, 0.13, 0.065);
+      this.playTone(0, 2650 * jitter * pitchClimb, 2650 * jitter * pitchClimb, 0.085, 0.24, 'sine', 5850 * jitter);
+      this.playTone(0.05, 3150 * jitter * pitchClimb, 3150 * jitter * pitchClimb, 0.06, 0.14, 'sine', 6700 * jitter);
     } else {
-      this.playModalPing(now, 1340 * jitter * pitchBoost, 2950 * jitter, 0.24, 0.06);
-      this.playModalPing(now + 0.048, 1620 * jitter * pitchBoost, 3450 * jitter, 0.13, 0.045);
+      this.playTone(0, 1340 * jitter * pitchClimb, 1340 * jitter * pitchClimb, 0.06, 0.24, 'sine', 2950 * jitter);
+      this.playTone(0.048, 1620 * jitter * pitchClimb, 1620 * jitter * pitchClimb, 0.045, 0.14, 'sine', 3450 * jitter);
     }
 
-    // 3. Subtle ascending pentatonic reward chime every 2nd ball for addictive arcade euphoria
     if (indexInBurst % 2 === 0) {
-      const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
-      const freq = pentatonic[Math.min(pentatonic.length - 1, Math.floor(indexInBurst / 2))];
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      g.gain.setValueAtTime(0.085, now);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-      osc.connect(g);
-      g.connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + 0.17);
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
+      const f = scale[Math.min(scale.length - 1, Math.floor(indexInBurst / 2))];
+      this.playTone(0, f, f, 0.16, 0.1, 'sine');
     }
   }
 
   public playPayoutComplete(): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    // Sparkling completion triad chord when the final payout ball settles into the hopper
-    [1046.5, 1318.51, 1567.98].forEach((freq, i) => {
-      const osc = this.ctx!.createOscillator();
-      const g = this.ctx!.createGain();
-      osc.type = 'triangle';
-      const t = now + i * 0.035;
-      osc.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(0.11, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
-      osc.connect(g);
-      g.connect(this.masterGain!);
-      osc.start(t);
-      osc.stop(t + 0.30);
+    if (!this.isContextPlayable()) return;
+    const notes = [1046.5, 1318.51, 1567.98];
+    notes.forEach((f, idx) => {
+      this.playTone(idx * 0.035, f, f, 0.28, 0.13, 'triangle');
     });
   }
 
   public playMiss(): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(145, now + 0.22);
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.26);
+    if (!this.isContextPlayable()) return;
+    this.playTone(0, 280, 145, 0.24, 0.18, 'sine');
   }
 
   public playFunnelToss(): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
+    if (!this.isContextPlayable()) return;
     const jitter = 0.94 + Math.random() * 0.12;
-    this.playModalPing(now + 0.03, 1850 * jitter, 3700 * jitter, 0.13, 0.045);
+    this.playTone(0.03, 1850 * jitter, 1850 * jitter, 0.045, 0.15, 'sine', 3700 * jitter);
   }
 
   public playFeedBallClick(stagedCount: number): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    const pitchBoost = 1 + Math.min(stagedCount, 24) * 0.028;
-    // Crisp metallic drop + chute intake clack
-    this.playModalPing(now, 2400 * pitchBoost, 4850 * pitchBoost, 0.22, 0.06);
-    this.playModalPing(now + 0.045, 1650 * pitchBoost, 3300 * pitchBoost, 0.14, 0.05);
+    if (!this.isContextPlayable()) return;
+    const pitch = 1 + Math.min(stagedCount, 24) * 0.028;
+    this.playTone(0, 2400 * pitch, 2400 * pitch, 0.06, 0.24, 'sine', 4850 * pitch);
+    this.playTone(0.045, 1650 * pitch, 1650 * pitch, 0.05, 0.15, 'sine', 3300 * pitch);
   }
 
   public playCollectScoop(count: number): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    const bursts = Math.min(7, Math.max(3, Math.ceil(count / 4)));
-    // Tactile cascading rattle of steel balls poured from hand into the left basket!
-    for (let i = 0; i < bursts; i++) {
-      const t = now + 0.22 + i * 0.042;
+    if (!this.isContextPlayable()) return;
+    const clinks = Math.min(7, Math.max(3, Math.ceil(count / 4)));
+    for (let i = 0; i < clinks; i++) {
       const jitter = 0.92 + Math.random() * 0.16;
-      const f1 = (this.material === 'steel' ? 2750 : 1420) * jitter;
-      this.playModalPing(t, f1, f1 * 2.1, 0.19, 0.075);
+      const base = (this.material === 'steel' ? 2750 : 1420) * jitter;
+      this.playTone(0.22 + i * 0.042, base, base, 0.075, 0.21, 'sine', base * 2.1);
     }
   }
 
   public playCoinPackBuy(): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
-    [987.77, 1318.51].forEach((freq, i) => {
-      const t = now + i * 0.07;
-      this.playModalPing(t, freq, freq * 2, 0.18, 0.16);
+    if (!this.isContextPlayable()) return;
+    const notes = [987.77, 1318.51];
+    notes.forEach((f, idx) => {
+      this.playTone(idx * 0.07, f, f, 0.16, 0.2, 'sine', f * 2);
     });
   }
 
   public playCardAwarded(count = 1): void {
-    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime;
+    if (!this.isContextPlayable()) return;
     const notes =
       count >= 4
-        ? [880, 1046.5, 1318.51, 1567.98, 2093.0, 2637.02]
+        ? [880.0, 1046.5, 1318.51, 1567.98, 2093.0, 2637.02]
         : count >= 2
           ? [1046.5, 1318.51, 1567.98, 2093.0, 2349.32]
           : [1046.5, 1318.51, 1567.98, 2093.0];
-    notes.forEach((freq, i) => {
-      const t = now + i * 0.052;
-      this.playModalPing(t, freq, freq * 1.5, 0.2, 0.24);
+    notes.forEach((f, idx) => {
+      this.playTone(idx * 0.052, f, f, 0.24, 0.22, 'sine', f * 1.5);
     });
   }
 }

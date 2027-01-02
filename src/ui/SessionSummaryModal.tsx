@@ -12,7 +12,7 @@ function getArcadeVerdict(dailyScore: number, bestCombo: number): string {
   if (dailyScore >= 500) return '🔥 绝对的天选之子！今日得分遥遥领先好友榜！';
   if (dailyScore >= 150) return '🎉 手感火热！出珠如瀑布，弹珠卡拿到手软！';
   if (bestCombo >= 3) return '✨ 打出精彩连中名场面，控杆技术颇有大师风范！';
-  return '🎮 欢乐弹珠球重在解压！记好弹簧手感，明天再领 200 珠继续冲榜！';
+  return '🎮 快乐弹珠球重在解压！记好弹簧手感，明天再领 200 珠继续冲榜！';
 }
 
 export function SessionSummaryModal({
@@ -27,10 +27,10 @@ export function SessionSummaryModal({
 
   return (
     <div className="modal-backdrop">
-      <div className="receipt-card" role="dialog" aria-modal="true" aria-label="欢乐弹珠球战绩单">
+      <div className="receipt-card" role="dialog" aria-modal="true" aria-label="快乐弹珠球战绩单">
         <div className="receipt-header">
           <div className="receipt-stamp">{isBankrupt ? '珠数不足' : '战绩汇总'}</div>
-          <h2>🏆 欢乐弹珠球 · 今日战绩</h2>
+          <h2>🏆 快乐弹珠球 · 今日战绩</h2>
           <p className="receipt-sub">每日免费 200 珠 · 单次获珠 ≥25 出 1 张弹珠卡</p>
         </div>
 

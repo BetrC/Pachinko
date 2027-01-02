@@ -3,7 +3,7 @@ import { FIXED_LANE_PAYOUT_RULE, MACHINE_CONFIG } from '../config/machineConfig'
 import { createRng } from './rng';
 import { RoundRules } from './roundRules';
 
-describe('RoundRules — 欢乐弹珠球 daily 200 balls, minBet=5, 弹珠卡 & skins', () => {
+describe('RoundRules — 快乐弹珠球 daily 200 balls, minBet=5, 弹珠卡 & skins', () => {
   it('starts with 200 daily free balls in basket, 0 弹珠卡, and enforces minBet = 5', () => {
     const rules = new RoundRules(createRng(42), '2027-01-02');
     expect(rules.basketBalls).toBe(MACHINE_CONFIG.dailyFreeBalls);

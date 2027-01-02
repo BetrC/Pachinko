@@ -25,7 +25,7 @@ export default defineConfig({
   build: {
     outDir: 'dist-wx',
     emptyOutDir: true,
-    target: 'es2020',
+    target: 'es2018',
     minify: 'esbuild',
     lib: {
       entry: 'src/wx/game.ts',

@@ -192,11 +192,12 @@ export class BasketAndTray {
 
     this.ballGeo = new THREE.SphereGeometry(MACHINE_CONFIG.ballRadius * 0.96, 24, 18);
     this.steelMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf8fafd,
-      metalness: 1.0,
-      roughness: 0.04,
+      color: 0xe6edf7,
+      metalness: 0.68,
+      roughness: 0.16,
       clearcoat: 0.45,
-      envMapIntensity: 2.3,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.5,
     });
     this.ceramicMat = new THREE.MeshPhysicalMaterial({
       color: 0xfffcf6,

@@ -32,6 +32,9 @@ function bootstrapWeChatMiniGame(): void {
       if (!engine) return;
       engine.setBgmEnabled(!engine.getSnapshot().bgmEnabled);
     },
+    onSetVolume: (volume) => {
+      engine?.setVolume(volume);
+    },
     onToggleVibration: () => {
       if (!engine) return;
       engine.setVibrationEnabled(!engine.getSnapshot().vibrationEnabled);
@@ -58,7 +61,7 @@ function bootstrapWeChatMiniGame(): void {
   });
 
   // Render frame-1 loading screen immediately!
-  hud.renderLoading(sharedRenderer, 0.08, '正在启动欢乐弹珠球...');
+  hud.renderLoading(sharedRenderer, 0.08, '正在启动快乐弹珠球...');
 
   engine = new SimulatorEngine(
     container,
@@ -79,6 +82,7 @@ function bootstrapWeChatMiniGame(): void {
   // Route WeChat touch events: HUD modal/pill first, then 3D cabinet & right-hand plunger drag!
   let hudCapturedTouch = false;
   wx.onTouchStart((e) => {
+    engine?.unlockAudio();
     const t = e.changedTouches?.[0] || e.touches?.[0];
     if (!t) return;
     if (hud.handleTap(t.clientX, t.clientY)) {
@@ -114,7 +118,7 @@ function bootstrapWeChatMiniGame(): void {
     menus: ['shareAppMessage', 'shareTimeline'],
   });
   wx.onShareAppMessage?.(() => ({
-    title: '欢乐弹珠球 · 每日领200珠，来挑战你的手气！',
+    title: '快乐弹珠球 · 每日领200珠，来挑战你的手气！',
   }));
 
   engine

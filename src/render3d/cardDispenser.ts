@@ -60,7 +60,7 @@ export class CardDispenser3D {
   private readonly tmpTarget = new THREE.Vector3();
 
   constructor(topApexY: number) {
-    // Positioned cleanly on the front lip of the top crown bezel directly above the "欢乐弹珠球" headboard!
+    // Positioned cleanly on the front lip of the top crown bezel directly above the "快乐弹珠球" headboard!
     this.slotPos = new THREE.Vector3(0, topApexY + 2.45, 24.65);
     this.hoverPos = new THREE.Vector3(-3.0, topApexY - 12.5, 14.8);
 
@@ -246,56 +246,50 @@ export class CardDispenser3D {
     }
     ctx.restore();
 
-    // 3. Left glossy green crystal marble with rainbow
+    // 3. Left transparent die-cut sticker emblem (our cutout v1 sticker icon!)
     const mx = 122;
     const my = 126;
     const mr = 64;
-    ctx.beginPath();
-    ctx.arc(mx, my, mr + 7, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
+    const drawIconFrame = (loadedImg?: HTMLImageElement) => {
+      ctx.save();
+      if (loadedImg) {
+        // Re-clear the emblem area with subtle card lavender tint before stamping the transparent sticker
+        const size = (mr + 10) * 2;
+        ctx.drawImage(loadedImg, mx - size / 2, my - size / 2, size, size);
+      } else {
+        ctx.beginPath();
+        ctx.arc(mx, my, mr + 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#f1f0ea';
+        ctx.fill();
+        const mGrad = ctx.createRadialGradient(mx - 18, my - 20, 8, mx, my, mr);
+        mGrad.addColorStop(0, '#d9f99d');
+        mGrad.addColorStop(0.55, '#84cc16');
+        mGrad.addColorStop(1, '#4d7c0f');
+        ctx.beginPath();
+        ctx.arc(mx, my, mr - 2, 0, Math.PI * 2);
+        ctx.fillStyle = mGrad;
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+    drawIconFrame();
 
-    const mGrad = ctx.createRadialGradient(mx - 18, my - 20, 8, mx, my, mr);
-    mGrad.addColorStop(0, '#d9f99d');
-    mGrad.addColorStop(0.55, '#84cc16');
-    mGrad.addColorStop(1, '#4d7c0f');
-    ctx.beginPath();
-    ctx.arc(mx, my, mr, 0, Math.PI * 2);
-    ctx.fillStyle = mGrad;
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#365314';
-    ctx.stroke();
-
-    const rbColors = ['#ef4444', '#facc15', '#3b82f6', '#7c3aed'];
-    rbColors.forEach((col, i) => {
-      ctx.beginPath();
-      ctx.arc(mx - 4, my + 8, 30 - i * 6, Math.PI, 0);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 5;
-      ctx.stroke();
-    });
-    ctx.fillStyle = '#fef9c3';
-    ctx.beginPath();
-    ctx.arc(mx + 42, my - 38, 10, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 4. Right bold lime-green outlined title "欢乐弹珠球"
+    // 4. Right bold lime-green outlined title "快乐弹珠球"
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = '900 54px "Microsoft YaHei", sans-serif';
     ctx.lineJoin = 'round';
     ctx.lineWidth = 10;
     ctx.strokeStyle = '#1e293b';
-    ctx.strokeText('欢乐弹珠球', 206, 114);
+    ctx.strokeText('快乐弹珠球', 206, 114);
     ctx.fillStyle = '#a3e635';
-    ctx.fillText('欢乐弹珠球', 206, 114);
+    ctx.fillText('快乐弹珠球', 206, 114);
 
     ctx.fillStyle = '#dc2626';
     ctx.fillRect(208, 152, 240, 5);
     ctx.fillStyle = '#1e293b';
     ctx.font = '900 16px "Consolas", sans-serif';
-    ctx.fillText('HUAN LE DAN ZHU QIU', 210, 144);
+    ctx.fillText('KUAI LE DAN ZHU QIU', 210, 144);
 
     // 5. Bottom-left bold "1 弹珠卡" badge
     ctx.font = '900 52px "Microsoft YaHei", sans-serif';
@@ -314,6 +308,25 @@ export class CardDispenser3D {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
+
+    // Async overlay our original sticker emblem PNG onto the card (WeChat subpackage or Web public/textures)
+    try {
+      const wxApi = (globalThis as unknown as { wx?: { createImage?: () => HTMLImageElement } }).wx;
+      const isWx = Boolean(wxApi && typeof wxApi.createImage === 'function');
+      const iconImg = isWx ? wxApi!.createImage!() : typeof Image !== 'undefined' ? new Image() : null;
+      if (iconImg) {
+        iconImg.onload = () => {
+          drawIconFrame(iconImg);
+          tex.needsUpdate = true;
+        };
+        iconImg.src = isWx
+          ? 'subpackages/assets/textures/card_icon.png'
+          : `${import.meta.env.BASE_URL || '/'}textures/card_icon.png`;
+      }
+    } catch {
+      // keep clean vector fallback
+    }
+
     return tex;
   }
 

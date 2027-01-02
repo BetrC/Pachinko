@@ -96,6 +96,38 @@ export function initWeChatAdapter(): {
   mainCanvas.width = Math.round(width * dpr);
   mainCanvas.height = Math.round(height * dpr);
 
+  const polyfillRoundRect = (ctx: Record<string, unknown>) => {
+    if (!ctx || typeof ctx.roundRect === 'function') return;
+    const fn = function (
+      this: CanvasRenderingContext2D,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      radii: number | number[] = 0,
+    ) {
+      const raw = Array.isArray(radii) ? radii[0] ?? 0 : radii;
+      const r = Math.max(0, Math.min(raw, Math.abs(w) / 2, Math.abs(h) / 2));
+      this.moveTo(x + r, y);
+      this.arcTo(x + w, y, x + w, y + h, r);
+      this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r);
+      this.arcTo(x, y, x + w, y, r);
+      this.closePath();
+    };
+    try {
+      const proto = Object.getPrototypeOf(ctx);
+      if (proto && typeof proto.roundRect !== 'function') {
+        proto.roundRect = fn;
+      }
+    } catch {
+      // ignore non-extensible prototype
+    }
+    if (typeof ctx.roundRect !== 'function') {
+      ctx.roundRect = fn;
+    }
+  };
+
   const patchCanvasElement = (canvas: HTMLCanvasElement, isMain: boolean) => {
     const c = canvas as unknown as Record<string, unknown>;
     if (!c.style) {
@@ -116,6 +148,16 @@ export function initWeChatAdapter(): {
         width: isMain ? width : canvas.width,
         height: isMain ? height : canvas.height,
       });
+    }
+    if (!isMain && typeof c.getContext === 'function') {
+      const origGetContext = (c.getContext as (...args: unknown[]) => unknown).bind(canvas);
+      c.getContext = (type: string, ...rest: unknown[]) => {
+        const ctx = origGetContext(type, ...rest) as Record<string, unknown> | null;
+        if (type === '2d' && ctx) {
+          polyfillRoundRect(ctx);
+        }
+        return ctx;
+      };
     }
     return canvas;
   };

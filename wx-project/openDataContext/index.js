@@ -1,4 +1,4 @@
-// WeChat Mini Game Open Data Context: Friend Daily & Total Leaderboard with Circular Avatars for 欢乐弹珠球
+// WeChat Mini Game Open Data Context: Friend Daily & Total Leaderboard with Circular Avatars for 快乐弹珠球
 const sharedCanvas = wx.getSharedCanvas();
 const ctx = sharedCanvas.getContext('2d');
 

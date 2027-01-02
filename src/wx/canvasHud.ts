@@ -20,6 +20,7 @@ export interface CanvasHudActions {
   onReturnLobby: () => void;
   onToggleMute: () => void;
   onToggleBgm: () => void;
+  onSetVolume: (volume: number) => void;
   onToggleVibration: () => void;
   onToggleCamera: () => void;
   onToggleAutoContinue: () => void;
@@ -58,6 +59,10 @@ export class WeChatCanvasHud {
   private tutorialStep: 0 | 1 | 2 | 3 = 1;
   private toastMessage = '';
   private toastExpiresAt = 0;
+  private menuAnim = 0;
+  private lobbyAnim = 1;
+  private toastAnim = 0;
+  private lastRenderMs = 0;
   private hitRects: HitRect[] = [];
   private dirty = true;
 
@@ -217,7 +222,7 @@ export class WeChatCanvasHud {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fff8ec';
     ctx.font = '900 32px sans-serif';
-    ctx.fillText('欢乐弹珠球', cx, cy - 4);
+    ctx.fillText('快乐弹珠球', cx, cy - 4);
 
     // Progress bar track
     const barW = Math.min(240, W - 80);
@@ -249,15 +254,47 @@ export class WeChatCanvasHud {
 
   public render(renderer: THREE.WebGLRenderer): void {
     const now = Date.now();
+    const dt = this.lastRenderMs > 0 ? Math.min(0.05, Math.max(0.001, (now - this.lastRenderMs) / 1000)) : 0.016;
+    this.lastRenderMs = now;
+
     if (this.toastMessage && now >= this.toastExpiresAt) {
       this.toastMessage = '';
       this.dirty = true;
     }
+
+    const stepTowards = (cur: number, target: number, speed: number): number => {
+      if (Math.abs(cur - target) < 0.004) return target;
+      const next = cur + (target - cur) * Math.min(1, dt * speed);
+      return Math.abs(next - target) < 0.004 ? target : next;
+    };
+
+    const menuTarget = this.menuOpen ? 1 : 0;
+    const nextMenu = stepTowards(this.menuAnim, menuTarget, this.menuOpen ? 14 : 18);
+    if (nextMenu !== this.menuAnim) {
+      this.menuAnim = nextMenu;
+      this.dirty = true;
+    }
+
+    const lobbyTarget = this.viewMode === 'lobby' ? 1 : 0;
+    const nextLobby = stepTowards(this.lobbyAnim, lobbyTarget, 11);
+    if (nextLobby !== this.lobbyAnim) {
+      this.lobbyAnim = nextLobby;
+      this.dirty = true;
+    }
+
+    const toastTarget = this.toastMessage && now < this.toastExpiresAt ? 1 : 0;
+    const nextToast = stepTowards(this.toastAnim, toastTarget, 16);
+    if (nextToast !== this.toastAnim) {
+      this.toastAnim = nextToast;
+      this.dirty = true;
+    }
+
     if (this.dirty) {
       this.redraw();
       this.dirty = false;
     }
-    const showRankOverlay = this.menuOpen && this.activeTab === 'rank';
+
+    const showRankOverlay = this.menuOpen && this.menuAnim >= 0.82 && this.activeTab === 'rank';
     if (this.sharedRankMesh && this.sharedRankTex) {
       this.sharedRankMesh.visible = showRankOverlay;
       if (showRankOverlay) {
@@ -331,26 +368,43 @@ export class WeChatCanvasHud {
       return;
     }
 
-    if (this.viewMode === 'lobby') {
+    // 1. Lobby & Playing HUD with smooth cross-fade + slide transitions
+    if (this.lobbyAnim > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = this.lobbyAnim;
+      ctx.translate(0, (1 - this.lobbyAnim) * 26);
       this.drawLobbyOverlay(ctx, snap, W, H, capsuleTop, capsuleHeight);
-    } else {
+      ctx.restore();
+    }
+    const playAlpha = 1 - this.lobbyAnim;
+    if (playAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = playAlpha;
+      ctx.translate(0, -(1 - playAlpha) * 22);
       this.drawPlayingTopBar(ctx, snap, capsuleTop, capsuleHeight);
       if (this.tutorialStep > 0 && !this.menuOpen) {
         this.drawOnboardingGuide(ctx, W, capsuleTop + Math.max(32, capsuleHeight) + 10);
       }
+      ctx.restore();
     }
 
-    // 2. Menu Modal Sheet (accessible from both Lobby shortcuts & Playing ☰ 菜单)
-    if (this.menuOpen) {
-      this.drawMenuModal(ctx, snap, W, H);
+    // 2. Menu Modal Sheet with smooth fade + pop-in/out scale animation
+    if (this.menuAnim > 0.01) {
+      this.drawMenuModal(ctx, snap, W, H, this.menuAnim);
     }
 
-    // 3. Smart Floating Toast Banner (e.g. "请先投满至少 5 颗弹珠" / "请先点击开始锁定倍率")
-    if (this.toastMessage && Date.now() < this.toastExpiresAt) {
+    // 3. Smart Floating Toast Banner with smooth pop-in & fade-out
+    if (this.toastAnim > 0.01 && this.toastMessage) {
       const tw = Math.min(316, W - 32);
       const th = 38;
       const tx = (W - tw) / 2;
       const ty = H * 0.44;
+      const scale = 0.92 + 0.08 * this.toastAnim;
+      ctx.save();
+      ctx.globalAlpha = this.toastAnim;
+      ctx.translate(W / 2, ty + th / 2);
+      ctx.scale(scale, scale);
+      ctx.translate(-W / 2, -(ty + th / 2));
       this.drawRoundRect(ctx, tx, ty, tw, th, 19);
       ctx.fillStyle = 'rgba(16, 15, 18, 0.92)';
       ctx.fill();
@@ -362,6 +416,7 @@ export class WeChatCanvasHud {
       ctx.fillStyle = '#fff3bf';
       ctx.font = 'bold 13px sans-serif';
       ctx.fillText(this.toastMessage, W / 2, ty + th / 2 + 0.5);
+      ctx.restore();
     }
 
     ctx.restore();
@@ -400,7 +455,7 @@ export class WeChatCanvasHud {
     ctx.shadowBlur = 18;
     ctx.fillStyle = '#fff8ec';
     ctx.font = '900 32px sans-serif';
-    ctx.fillText('欢乐弹珠球', W / 2, titleY);
+    ctx.fillText('快乐弹珠球', W / 2, titleY);
     ctx.shadowBlur = 0;
 
     // Compact live player stats pill
@@ -663,10 +718,23 @@ export class WeChatCanvasHud {
     snap: MachineSnapshot,
     W: number,
     H: number,
+    anim: number,
   ): void {
-    // Backdrop dim
-    ctx.fillStyle = 'rgba(5, 6, 9, 0.72)';
+    // Full-screen backdrop dim + click-outside blocker (blocks penetration to underlying Lobby/TopBar buttons AND 3D scene!)
+    ctx.fillStyle = `rgba(5, 6, 9, ${(0.74 * anim).toFixed(3)})`;
     ctx.fillRect(0, 0, W, H);
+
+    const prevHits = this.hitRects;
+    if (this.menuOpen) {
+      // Clear any underlying Lobby/Playing button hit rects while modal is open and register full-screen close backdrop
+      this.hitRects = [];
+      this.addHit(0, 0, W, H, () => {
+        this.menuOpen = false;
+      });
+    } else {
+      // While animating closed, render into a throwaway hit list so underlying Lobby/Playing buttons remain clean
+      this.hitRects = [];
+    }
 
     const cardW = Math.min(350, W - 28);
     const cardH = Math.min(470, H - 120);
@@ -674,7 +742,18 @@ export class WeChatCanvasHud {
     const cardY = (H - cardH) / 2;
 
     // Modal card backdrop (captures clicks inside so they don't close the modal)
-    this.addHit(cardX, cardY, cardW, cardH, () => {});
+    if (this.menuOpen) {
+      this.addHit(cardX, cardY, cardW, cardH, () => {});
+    }
+
+    // Smooth pop-in / fade-out scale + gentle upward slide
+    const scale = 0.9 + 0.1 * anim;
+    const slideY = (1 - anim) * 20;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, anim * 1.15);
+    ctx.translate(W / 2, H / 2 + slideY);
+    ctx.scale(scale, scale);
+    ctx.translate(-W / 2, -H / 2);
 
     this.drawRoundRect(ctx, cardX, cardY, cardW, cardH, 20);
     ctx.fillStyle = '#121318';
@@ -683,12 +762,12 @@ export class WeChatCanvasHud {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Header: 欢乐弹珠球 + live balances + close button
+    // Header: 快乐弹珠球 + live balances + close button
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f5efe6';
     ctx.font = 'bold 17px sans-serif';
-    ctx.fillText('欢乐弹珠球', cardX + 18, cardY + 28);
+    ctx.fillText('快乐弹珠球', cardX + 18, cardY + 28);
 
     ctx.fillStyle = '#ffd43b';
     ctx.font = '12px sans-serif';
@@ -746,6 +825,11 @@ export class WeChatCanvasHud {
       this.drawRankTab(ctx, snap, bodyX, bodyY, bodyW, bodyH);
     } else {
       this.drawSettingsTab(ctx, snap, bodyX, bodyY, bodyW);
+    }
+
+    ctx.restore();
+    if (!this.menuOpen) {
+      this.hitRects = prevHits;
     }
   }
 
@@ -1006,7 +1090,7 @@ export class WeChatCanvasHud {
     y: number,
     w: number,
   ): void {
-    const rows = [
+    const topRows = [
       {
         label: '游戏音效',
         value: snap.muted ? '已静音' : '开启中',
@@ -1019,6 +1103,9 @@ export class WeChatCanvasHud {
         active: snap.bgmEnabled && !snap.muted,
         onTap: () => this.actions.onToggleBgm(),
       },
+    ];
+
+    const bottomRows = [
       {
         label: '震动反馈',
         value: snap.vibrationEnabled ? '开启中' : '已关闭',
@@ -1042,20 +1129,24 @@ export class WeChatCanvasHud {
       },
     ];
 
-    rows.forEach((row, idx) => {
-      const ry = y + idx * 50;
-      this.drawRoundRect(ctx, x, ry, w, 42, 12);
+    const rowH = 40;
+    const rowStep = 46;
+    const drawToggleRow = (
+      row: { label: string; value: string; active: boolean; onTap: () => void },
+      ry: number,
+    ) => {
+      this.drawRoundRect(ctx, x, ry, w, rowH, 11);
       ctx.fillStyle = 'rgba(255,255,255,0.06)';
       ctx.fill();
       ctx.textAlign = 'left';
       ctx.fillStyle = '#f5efe6';
-      ctx.font = 'bold 14px sans-serif';
-      ctx.fillText(row.label, x + 14, ry + 21);
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(row.label, x + 14, ry + rowH / 2 + 0.5);
 
-      const bw = 84;
-      const bh = 28;
+      const bw = 82;
+      const bh = 26;
       const bx = x + w - bw - 10;
-      const by = ry + 7;
+      const by = ry + (rowH - bh) / 2;
       this.drawRoundRect(ctx, bx, by, bw, bh, 8);
       ctx.fillStyle = row.active ? '#ea5e1e' : 'rgba(255,255,255,0.12)';
       ctx.fill();
@@ -1064,6 +1155,89 @@ export class WeChatCanvasHud {
       ctx.font = 'bold 12px sans-serif';
       ctx.fillText(row.value, bx + bw / 2, by + bh / 2 + 0.5);
       this.addHit(bx, by, bw, bh, row.onTap);
+    };
+
+    let curY = y;
+    topRows.forEach((row) => {
+      drawToggleRow(row, curY);
+      curY += rowStep;
+    });
+
+    // Volume control row (5 clickable levels + '-' / '+' buttons, defaults to 100% max)
+    const volY = curY;
+    this.drawRoundRect(ctx, x, volY, w, rowH, 11);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fill();
+
+    const effectiveVol = snap.muted ? 0 : snap.volume;
+    const volPct = Math.round(effectiveVol * 100);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#f5efe6';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(`音量大小`, x + 14, volY + rowH / 2 + 0.5);
+
+    const ctrlRight = x + w - 10;
+    const stepBtnW = 26;
+    const stepBtnH = 26;
+    const stepBtnY = volY + (rowH - stepBtnH) / 2;
+
+    // '+' button on far right
+    const plusX = ctrlRight - stepBtnW;
+    this.drawRoundRect(ctx, plusX, stepBtnY, stepBtnW, stepBtnH, 7);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText('+', plusX + stepBtnW / 2, stepBtnY + stepBtnH / 2 + 0.5);
+    this.addHit(plusX - 2, stepBtnY - 2, stepBtnW + 4, stepBtnH + 4, () => {
+      this.actions.onSetVolume(Math.min(1, Math.round((effectiveVol + 0.2) * 5) / 5));
+    });
+
+    // 5 interactive bar segments in the middle
+    const segCount = 5;
+    const segGap = 4;
+    const segW = 14;
+    const segTotalW = segCount * segW + (segCount - 1) * segGap;
+    const segStartX = plusX - 8 - segTotalW;
+    for (let i = 0; i < segCount; i++) {
+      const level = (i + 1) / segCount;
+      const sx = segStartX + i * (segW + segGap);
+      const barH = 10 + i * 3;
+      const sy = volY + rowH / 2 + 11 - barH;
+      const filled = effectiveVol >= level - 0.05;
+      this.drawRoundRect(ctx, sx, sy, segW, barH, 3);
+      ctx.fillStyle = filled ? '#ea5e1e' : 'rgba(255,255,255,0.14)';
+      ctx.fill();
+      this.addHit(sx - 2, volY + 4, segW + 4, rowH - 8, () => {
+        this.actions.onSetVolume(level);
+      });
+    }
+
+    // '-' button to the left of bars
+    const minusX = segStartX - 8 - stepBtnW;
+    this.drawRoundRect(ctx, minusX, stepBtnY, stepBtnW, stepBtnH, 7);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText('−', minusX + stepBtnW / 2, stepBtnY + stepBtnH / 2 + 0.5);
+    this.addHit(minusX - 2, stepBtnY - 2, stepBtnW + 4, stepBtnH + 4, () => {
+      this.actions.onSetVolume(Math.max(0, Math.round((effectiveVol - 0.2) * 5) / 5));
+    });
+
+    // Percentage label to the left of '-'
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffd43b';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(`${volPct}%`, minusX - 8, volY + rowH / 2 + 0.5);
+
+    curY += rowStep;
+
+    bottomRows.forEach((row) => {
+      drawToggleRow(row, curY);
+      curY += rowStep;
     });
   }
 }

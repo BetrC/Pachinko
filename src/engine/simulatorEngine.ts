@@ -52,7 +52,7 @@ export class SimulatorEngine {
   private muted = false;
   private bgmEnabled = true;
   private vibrationEnabled = true;
-  private volume = 0.72;
+  private volume = 1.0;
 
   // Interactive plunger & hold-to-feed state
   private pullRatio = 0;
@@ -926,6 +926,10 @@ export class SimulatorEngine {
     this.emitSnapshot();
   }
 
+  public unlockAudio(): void {
+    this.audio.unlock();
+  }
+
   public setBgmEnabled(enabled: boolean): void {
     this.bgmEnabled = enabled;
     this.audio.unlock();
@@ -939,7 +943,12 @@ export class SimulatorEngine {
   }
 
   public setVolume(volume: number): void {
-    this.volume = Math.max(0, Math.min(1, volume));
+    this.volume = Math.max(0, Math.min(1, Math.round(volume * 100) / 100));
+    this.audio.unlock();
+    if (this.volume > 0 && this.muted) {
+      this.muted = false;
+      this.audio.setMuted(false);
+    }
     this.audio.setVolume(this.volume);
     this.emitSnapshot();
   }

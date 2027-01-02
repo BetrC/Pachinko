@@ -75,7 +75,7 @@ for (const model of REQUIRED_MODELS) {
   fs.copyFileSync(src, dst);
 }
 
-const REQUIRED_TEXTURES = ['playfield_d2.jpg', 'cabinet_ao.png'];
+const REQUIRED_TEXTURES = ['playfield_d2.jpg', 'cabinet_ao.png', 'card_icon.png'];
 for (const tex of REQUIRED_TEXTURES) {
   const src = path.join(ROOT, 'public', 'textures', tex);
   const dst = path.join(assetsTexDir, tex);

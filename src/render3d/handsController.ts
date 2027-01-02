@@ -121,11 +121,12 @@ export class HandsController {
     // Held gleaming steel ball pinched between Left thumb & index tip during feeding!
     const ballGeo = new THREE.SphereGeometry(MACHINE_CONFIG.ballRadius * 1.02, 24, 18);
     this.steelMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf8fafd,
-      metalness: 1.0,
-      roughness: 0.035,
-      clearcoat: 0.5,
-      envMapIntensity: 2.35,
+      color: 0xe6edf7,
+      metalness: 0.68,
+      roughness: 0.16,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.5,
     });
     this.ceramicMat = new THREE.MeshPhysicalMaterial({
       color: 0xfffcf6,

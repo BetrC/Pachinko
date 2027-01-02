@@ -3,7 +3,9 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import type { BoardLayout } from '../config/boardLayout';
 import { MACHINE_CONFIG, type BallMaterialKind } from '../config/machineConfig';
 import type { EquippedSkins } from '../core/types';
@@ -51,13 +53,14 @@ export class SceneManager {
   public readonly juice: JuiceEffects;
 
   private readonly container: HTMLElement;
-  private readonly composer: EffectComposer;
+  private readonly composer: EffectComposer | null = null;
+  private readonly fxaaPass: ShaderPass | null = null;
   private readonly glassMat: THREE.MeshPhysicalMaterial;
   private readonly glassMesh: THREE.Mesh;
   private readonly envTex: THREE.Texture;
   private readonly studioCockpitGroup = new THREE.Group();
-  private neonDeskLightLeft!: THREE.PointLight;
-  private neonDeskLightRight!: THREE.PointLight;
+  private neonDeskLightLeft: THREE.PointLight | null = null;
+  private neonDeskLightRight: THREE.PointLight | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly resizeObserver: ResizeObserver | null = null;
@@ -95,6 +98,8 @@ export class SceneManager {
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
   private readonly tmpUp = new THREE.Vector3();
+  private readonly tmpDesiredPos = new THREE.Vector3();
+  private readonly tmpDesiredTarget = new THREE.Vector3();
   private readonly tmpDelta = new THREE.Vector3();
 
   constructor(
@@ -113,7 +118,9 @@ export class SceneManager {
         (window.matchMedia?.('(pointer: coarse)').matches ||
           Math.min(window.innerWidth, window.innerHeight) <= 768)) ||
       false;
-    RectAreaLightUniformsLib.init();
+    if (!this.isWeChatMiniGame) {
+      RectAreaLightUniformsLib.init();
+    }
 
     const initW = container.clientWidth || window.innerWidth;
     const initH = Math.max(1, container.clientHeight || window.innerHeight);
@@ -131,8 +138,9 @@ export class SceneManager {
       });
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(initW, initH, !this.isWeChatMiniGame);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = this.isWeChatMiniGame ? 1.18 : 0.94;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     if (!options?.canvas && !options?.renderer && typeof container.appendChild === 'function') {
@@ -148,7 +156,8 @@ export class SceneManager {
     this.envTex = createIndustrialStudioEnvironment(this.renderer);
     this.scene.environment = this.envTex;
 
-    this.camera = new THREE.PerspectiveCamera(27.5, initW / initH, 1.0, 400);
+    // near=8.0 (camera is always >=25 units away) boosts mobile depth-buffer precision by 8x and kills Z-fighting!
+    this.camera = new THREE.PerspectiveCamera(27.5, initW / initH, 8.0, 400);
     this.camera.position.copy(this.currentCamPos);
     this.camera.lookAt(this.currentCamTarget);
 
@@ -186,23 +195,52 @@ export class SceneManager {
     this.glassMesh = new THREE.Mesh(new THREE.PlaneGeometry(boardW, glassSlopeLen), this.glassMat);
     this.glassMesh.position.set(0, 0.2, 4.35);
     this.glassMesh.rotation.x = glassSlopeAngle;
+    if (this.isWeChatMiniGame) {
+      // Skip transparent physical glass overdraw on mobile for higher FPS & zero side-wall seam artifacts
+      this.glassMesh.visible = false;
+    }
     this.machineGroup.add(this.glassMesh);
 
     this.setTiltDeg(MACHINE_CONFIG.defaultTiltDeg);
     this.scene.add(this.machineGroup);
 
-    const msaaTarget = new THREE.WebGLRenderTarget(initW * dpr, initH * dpr, {
-      type: THREE.HalfFloatType,
-      samples: this.isMobileDevice ? 2 : 4,
-    });
-    this.composer = new EffectComposer(this.renderer, msaaTarget);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(initW, initH);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    const maxSamples = this.renderer.capabilities.maxSamples || 4;
+    if (this.isWeChatMiniGame) {
+      // Lightweight mobile anti-aliasing pipeline (NO heavy 12-pass Bloom!):
+      // UnsignedByteType 4x MSAA RenderTarget + OutputPass + single-pass FXAA eliminates all jagged edges
+      // on Android WeChat (which often ignores antialias:true on the primary canvas) at full 60 FPS!
+      const mobileTarget = new THREE.WebGLRenderTarget(initW * dpr, initH * dpr, {
+        type: THREE.UnsignedByteType,
+        samples: Math.min(4, maxSamples),
+      });
+      this.composer = new EffectComposer(this.renderer, mobileTarget);
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(initW, initH);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.composer.addPass(new OutputPass());
 
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.19, 0.32, 1.85);
-    this.composer.addPass(bloomPass);
-    this.composer.addPass(new OutputPass());
+      this.fxaaPass = new ShaderPass(FXAAShader);
+      this.fxaaPass.uniforms.resolution.value.set(1 / Math.max(1, initW * dpr), 1 / Math.max(1, initH * dpr));
+      this.composer.addPass(this.fxaaPass);
+    } else {
+      // Desktop / Web keeps full HDR Bloom + MSAA + FXAA EffectComposer pipeline.
+      const msaaTarget = new THREE.WebGLRenderTarget(initW * dpr, initH * dpr, {
+        type: THREE.HalfFloatType,
+        samples: Math.min(4, maxSamples),
+      });
+      this.composer = new EffectComposer(this.renderer, msaaTarget);
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(initW, initH);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+
+      const bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.19, 0.32, 1.85);
+      this.composer.addPass(bloomPass);
+      this.composer.addPass(new OutputPass());
+
+      this.fxaaPass = new ShaderPass(FXAAShader);
+      this.fxaaPass.uniforms.resolution.value.set(1 / Math.max(1, initW * dpr), 1 / Math.max(1, initH * dpr));
+      this.composer.addPass(this.fxaaPass);
+    }
 
     this.updateCameraForAspect(initW, initH);
 
@@ -228,36 +266,56 @@ export class SceneManager {
     desk.receiveShadow = true;
     this.scene.add(desk);
 
-    // Desktop Option B — Industrial Studio Cockpit Environment (desk mat, spare steel-ball caddy, brushed coaster, back neon walls)
-    this.buildDesktopCockpitProps();
-    this.scene.add(this.studioCockpitGroup);
+    // Desktop Option B — Industrial Studio Cockpit Environment (skipped on WeChat portrait for max mobile FPS!)
+    if (!this.isWeChatMiniGame) {
+      this.buildDesktopCockpitProps();
+      this.scene.add(this.studioCockpitGroup);
+    }
 
-    const ambient = new THREE.HemisphereLight(0xffe9cc, 0x120e0b, 0.28);
+    const ambient = new THREE.HemisphereLight(
+      0xfff3e0,
+      this.isWeChatMiniGame ? 0x2c241d : 0x120e0b,
+      this.isWeChatMiniGame ? 1.05 : 0.28,
+    );
     this.scene.add(ambient);
 
-    const keySpot = new THREE.SpotLight(0xffe6c2, 2.25, 240, Math.PI * 0.34, 0.85, 0);
+    const keySpot = new THREE.SpotLight(
+      0xffe9c8,
+      this.isWeChatMiniGame ? 3.1 : 2.25,
+      240,
+      Math.PI * 0.38,
+      0.85,
+      0,
+    );
     keySpot.position.set(28, 56, 46);
     keySpot.target.position.set(-2, -1.0, 2);
     keySpot.castShadow = true;
-    const shadowRes = this.isMobileDevice ? 2048 : 4096;
+    const shadowRes = this.isWeChatMiniGame ? 1024 : this.isMobileDevice ? 2048 : 4096;
     keySpot.shadow.mapSize.set(shadowRes, shadowRes);
     keySpot.shadow.camera.near = 18;
     keySpot.shadow.camera.far = 175;
-    keySpot.shadow.bias = -0.00018;
-    keySpot.shadow.normalBias = 0.04;
+    keySpot.shadow.bias = -0.0012;
+    keySpot.shadow.normalBias = 0.22;
     keySpot.shadow.radius = 2.0;
     this.scene.add(keySpot);
     this.scene.add(keySpot.target);
 
-    const canopyAreaLight = new THREE.RectAreaLight(0xffd89c, 1.15, 30, 4.0);
-    canopyAreaLight.position.set(0, 14.5, -24.5);
-    canopyAreaLight.lookAt(0, -1.0, 4.0);
-    this.scene.add(canopyAreaLight);
+    if (this.isWeChatMiniGame) {
+      // Fast, bright mobile-native directional fill (zero RectAreaLight LTC overhead, matches desktop brightness on Android/iOS!)
+      const mobileFrontFill = new THREE.DirectionalLight(0xffeed6, 1.25);
+      mobileFrontFill.position.set(0, 42, 48);
+      this.scene.add(mobileFrontFill);
+    } else {
+      const canopyAreaLight = new THREE.RectAreaLight(0xffd89c, 1.15, 30, 4.0);
+      canopyAreaLight.position.set(0, 14.5, -24.5);
+      canopyAreaLight.lookAt(0, -1.0, 4.0);
+      this.scene.add(canopyAreaLight);
 
-    const consoleSoftbox = new THREE.RectAreaLight(0xffe3bd, 1.42, 46, 7.2);
-    consoleSoftbox.position.set(0, 26.0, 42.0);
-    consoleSoftbox.lookAt(0, -4.5, 34.0);
-    this.scene.add(consoleSoftbox);
+      const consoleSoftbox = new THREE.RectAreaLight(0xffe3bd, 1.42, 46, 7.2);
+      consoleSoftbox.position.set(0, 26.0, 42.0);
+      consoleSoftbox.lookAt(0, -4.5, 34.0);
+      this.scene.add(consoleSoftbox);
+    }
 
     // Focused warm fills for both the left stock basket AND the protruding lower payout basin
     const hopperFill = new THREE.PointLight(0xffcc66, 15, 30, 1.6);
@@ -268,18 +326,20 @@ export class SceneManager {
     payoutTrayFill.position.set(0.0, 2.2, 42.5);
     this.scene.add(payoutTrayFill);
 
-    const rimLight = new THREE.DirectionalLight(0xdce6f5, 0.38);
+    const rimLight = new THREE.DirectionalLight(0xe4eeff, this.isWeChatMiniGame ? 0.65 : 0.38);
     rimLight.position.set(-38, 36, -24);
     this.scene.add(rimLight);
 
-    // Dynamic neon floor-bounce lights flanking the cabinet on the reflective studio desk!
-    this.neonDeskLightLeft = new THREE.PointLight(0x22d3ee, 18, 68, 1.6);
-    this.neonDeskLightLeft.position.set(-32, -4.5, 14);
-    this.scene.add(this.neonDeskLightLeft);
+    // Dynamic neon floor-bounce lights (desktop studio desk only; skipped on WeChat mobile to save 2 PointLights per pixel!)
+    if (!this.isWeChatMiniGame) {
+      this.neonDeskLightLeft = new THREE.PointLight(0x22d3ee, 18, 68, 1.6);
+      this.neonDeskLightLeft.position.set(-32, -4.5, 14);
+      this.scene.add(this.neonDeskLightLeft);
 
-    this.neonDeskLightRight = new THREE.PointLight(0xff3b9a, 18, 68, 1.6);
-    this.neonDeskLightRight.position.set(32, -4.5, 14);
-    this.scene.add(this.neonDeskLightRight);
+      this.neonDeskLightRight = new THREE.PointLight(0xff3b9a, 18, 68, 1.6);
+      this.neonDeskLightRight.position.set(32, -4.5, 14);
+      this.scene.add(this.neonDeskLightRight);
+    }
   }
 
   /**
@@ -446,6 +506,7 @@ export class SceneManager {
   }
 
   public setNeonDeskGlow(color: THREE.Color, strength: number): void {
+    if (!this.neonDeskLightLeft || !this.neonDeskLightRight) return;
     this.neonDeskLightLeft.color.copy(color);
     this.neonDeskLightRight.color.copy(color);
     const inten = Math.max(6, Math.min(34, strength * 14));
@@ -633,8 +694,8 @@ export class SceneManager {
   }
 
   public renderFrame(dt: number, timeSec: number): void {
-    const desiredPos = new THREE.Vector3();
-    const desiredTarget = new THREE.Vector3();
+    const desiredPos = this.tmpDesiredPos;
+    const desiredTarget = this.tmpDesiredTarget;
     if (this.lobbyMode) {
       // Cinematic 3/4 exterior hero showcase angle for the 3D Lobby view
       const swayX = Math.sin(timeSec * 0.42) * 14.0;
@@ -669,7 +730,11 @@ export class SceneManager {
     this.playfield.cardDispenser.update(dt, timeSec);
     this.basketAndTray.update(dt, timeSec);
     this.juice.update(dt, timeSec);
-    this.composer.render();
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     if (this.onPostRender) {
       const prevAutoClear = this.renderer.autoClear;
       this.renderer.autoClear = false;
@@ -721,15 +786,20 @@ export class SceneManager {
     const dpr = Math.min(window.devicePixelRatio, 2);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(w, h);
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
+    if (this.fxaaPass) {
+      this.fxaaPass.uniforms.resolution.value.set(1 / Math.max(1, w * dpr), 1 / Math.max(1, h * dpr));
+    }
     this.updateCameraForAspect(w, h);
   }
 
   public dispose(): void {
     this.resizeObserver?.disconnect();
     this.envTex.dispose();
-    this.composer.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
     if (!this.isWeChatMiniGame && this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

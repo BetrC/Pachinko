@@ -136,5 +136,5 @@ export const PRIZE_MILESTONES: ReadonlyArray<PrizeMilestone> = [
   { id: 'gacha', name: '连中高手', icon: '🫧', requiredPeakBalls: 400 },
   { id: 'hedgehog', name: '弹珠收藏家', icon: '🦔', requiredPeakBalls: 650 },
   { id: 'plush', name: '百珠大师', icon: '🧸', requiredPeakBalls: 1000 },
-  { id: 'trophy', name: '欢乐弹珠王', icon: '🏆', requiredPeakBalls: 2000 },
+  { id: 'trophy', name: '快乐弹珠王', icon: '🏆', requiredPeakBalls: 2000 },
 ];
