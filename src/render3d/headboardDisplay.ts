@@ -168,7 +168,7 @@ export class HeadboardDisplay {
         : data.activeBet > 0 && data.stagedBetBalls > 0
           ? `下局预投 +${data.stagedBetBalls}`
           : data.phase === 'READY_TO_LAUNCH'
-            ? '可继续放珠加注'
+            ? '倍率已锁 · 可加注'
             : currentBet > 0
               ? '无限加注中'
               : '落洞自动 +1';

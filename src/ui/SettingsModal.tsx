@@ -1,4 +1,4 @@
-import { BALL_MATERIALS, BET_LADDER_TIERS, MACHINE_CONFIG, type BallMaterialKind } from '../config/machineConfig';
+import { BALL_MATERIALS, FIXED_LANE_PAYOUT_RULE, MACHINE_CONFIG, type BallMaterialKind } from '../config/machineConfig';
 import type { MachineSnapshot } from '../core/types';
 
 interface SettingsModalProps {
@@ -11,8 +11,6 @@ interface SettingsModalProps {
   onSetAutoContinue: (enabled: boolean) => void;
   onSetVolume: (vol: number) => void;
 }
-
-const BRACKET_LABELS = ['1–2 珠', '3–4 珠', '5–7 珠', '8–11 珠', '12–19 珠', '20+ 珠 MAX'];
 
 export function SettingsModal({
   snapshot,
@@ -128,28 +126,27 @@ export function SettingsModal({
         </div>
 
         <div className="setting-block">
-          <label className="setting-title">无限放珠阶梯与亮灯倍率表（公开透明）</label>
+          <label className="setting-title">统一固定亮灯与倍率表（与投珠数无关 · 开打后锁定）</label>
           <table className="odds-table">
             <thead>
               <tr>
-                <th>单局放珠</th>
-                <th>亮灯道数</th>
-                <th>常规倍率</th>
+                <th>每局亮灯</th>
+                <th>常规倍率与权重</th>
                 <th>彩虹 ×12</th>
               </tr>
             </thead>
             <tbody>
-              {BET_LADDER_TIERS.map((t, idx) => {
-                const mults = t.multiplierPool.map((m) => `×${m.multiplier}`).join(' / ');
-                return (
-                  <tr key={t.ladderLevel}>
-                    <td>{BRACKET_LABELS[idx]}</td>
-                    <td>{t.litLaneCount} / 11 道</td>
-                    <td>{mults}</td>
-                    <td>{(t.rainbowChance * 100).toFixed(1)}%</td>
-                  </tr>
-                );
-              })}
+              <tr>
+                <td>
+                  {FIXED_LANE_PAYOUT_RULE.minLitLaneCount}–{FIXED_LANE_PAYOUT_RULE.maxLitLaneCount} / {MACHINE_CONFIG.slotCount} 道
+                </td>
+                <td>
+                  {FIXED_LANE_PAYOUT_RULE.multiplierPool
+                    .map((m) => `×${m.multiplier}(${m.weight}%)`)
+                    .join(' · ')}
+                </td>
+                <td>{(FIXED_LANE_PAYOUT_RULE.rainbowChance * 100).toFixed(1)}%</td>
+              </tr>
             </tbody>
           </table>
         </div>

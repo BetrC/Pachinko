@@ -56,6 +56,7 @@ interface TraySpark {
 
 const MAX_BASKET_VISUAL_BALLS = 140;
 const MAX_PAYOUT_VISUAL_BALLS = 180;
+const MAX_ACTIVE_PAYOUT_ARCS = 42;
 const MAX_TRAY_SPARKS = 64;
 
 const BASIN_X0 = -8.6;
@@ -847,33 +848,44 @@ export class BasketAndTray {
     this.redrawPayoutTicker();
   }
 
-  public spawnPayoutBallArc(tier: LaneTier = 'gold', incrementAmount: number = 1): void {
+  public spawnPayoutBallArc(
+    tier: LaneTier = 'gold',
+    incrementAmount: number = 1,
+    visualBallCount: number = 1,
+  ): void {
     const mat = this.currentMaterial === 'steel' ? this.steelMat : this.ceramicMat;
-    const mesh = new THREE.Mesh(this.ballGeo, mat);
-    mesh.castShadow = true;
-
-    const startPos = this.payoutSpoutExit
-      .clone()
-      .add(new THREE.Vector3((Math.random() - 0.5) * 4.6, 0.0, (Math.random() - 0.5) * 0.28));
+    const allowedVisuals = Math.max(
+      0,
+      Math.min(visualBallCount, MAX_ACTIVE_PAYOUT_ARCS - this.payoutBalls.length),
+    );
     const targetIdx = Math.min(this.payoutPositions.length - 1, Math.max(0, this.displayedPayoutCount));
     const floorZ = (this.payoutPositions[targetIdx]?.z ?? -1.1) + 0.12;
 
-    mesh.position.copy(startPos);
-    this.apronGroup.add(mesh);
+    for (let i = 0; i < allowedVisuals; i++) {
+      const mesh = new THREE.Mesh(this.ballGeo, mat);
+      mesh.castShadow = true;
 
-    this.payoutBalls.push({
-      mesh,
-      pos: startPos,
-      vel: new THREE.Vector3(
-        (Math.random() - 0.5) * 14.0,
-        -11.5 - Math.random() * 10.0,
-        1.5 + Math.random() * 2.8,
-      ),
-      floorZ,
-      bounces: 0,
-      age: 0,
-      tier,
-    });
+      const startPos = this.payoutSpoutExit
+        .clone()
+        .add(new THREE.Vector3((Math.random() - 0.5) * 4.6, 0.0, (Math.random() - 0.5) * 0.28));
+
+      mesh.position.copy(startPos);
+      this.apronGroup.add(mesh);
+
+      this.payoutBalls.push({
+        mesh,
+        pos: startPos,
+        vel: new THREE.Vector3(
+          (Math.random() - 0.5) * 14.0,
+          -11.5 - Math.random() * 10.0,
+          1.5 + Math.random() * 2.8,
+        ),
+        floorZ,
+        bounces: 0,
+        age: 0,
+        tier,
+      });
+    }
 
     if (incrementAmount > 0) {
       this.tickerCount += incrementAmount;

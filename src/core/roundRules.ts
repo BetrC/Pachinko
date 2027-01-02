@@ -1,5 +1,5 @@
 import {
-  getBetTierSpec,
+  FIXED_LANE_PAYOUT_RULE,
   MACHINE_CONFIG,
   PRIZE_MILESTONES,
 } from '../config/machineConfig';
@@ -53,7 +53,7 @@ export class RoundRules {
     this.stats = this.createInitialStats();
     this.buyInitialPack();
     // Show welcoming preview lit lanes on startup
-    this.lanes = this.generateLanesForBet(1);
+    this.lanes = this.generateLanes();
   }
 
   private createInitialStats(): SessionStats {
@@ -86,7 +86,7 @@ export class RoundRules {
     this.pendingPayoutBalls = 0;
     this.stagedBetBalls = 0;
     this.activeBet = 0;
-    this.lanes = this.generateLanesForBet(1);
+    this.lanes = this.generateLanes();
     this.lastOutcome = null;
     this.stats = this.createInitialStats();
     this.buyInitialPack();
@@ -107,9 +107,19 @@ export class RoundRules {
   }
 
   public getLadderLevel(): number {
-    const bet = this.getCurrentBetForDisplay();
-    if (bet <= 0) return -1;
-    return getBetTierSpec(bet).ladderLevel;
+    let maxMult = 0;
+    for (const lane of this.lanes) {
+      if (lane.lit && lane.multiplier > maxMult) {
+        maxMult = lane.multiplier;
+      }
+    }
+    if (maxMult >= 12) return 5;
+    if (maxMult >= 10) return 4;
+    if (maxMult >= 8) return 3;
+    if (maxMult >= 5) return 2;
+    if (maxMult >= 3) return 1;
+    if (maxMult >= 1) return 0;
+    return -1;
   }
 
   public getNetProfitYen(): number {
@@ -159,7 +169,7 @@ export class RoundRules {
   /**
    * Drops one steel ball from the player's own left basket into the center Feeder Module (NO upper cap!).
    * Allowed even after pressing START:
-   * - Before launch (`BET_SPINNING` / `READY_TO_LAUNCH`): adds directly to `activeBet` & upgrades lit lanes if a higher tier is reached!
+   * - Before launch (`BET_SPINNING` / `READY_TO_LAUNCH`): adds directly to `activeBet` while keeping locked `lanes` unchanged!
    * - During `BALL_IN_PLAY` / `PAYOUT_WIN` / `IDLE` / `ROUND_MISS`: adds to `stagedBetBalls` (pre-betting for the next round).
    */
   public feedOneBall(): boolean {
@@ -215,55 +225,15 @@ export class RoundRules {
 
   private applyCommittedFedBall(): void {
     if (this.phase === 'BET_SPINNING' || this.phase === 'READY_TO_LAUNCH') {
+      // Multipliers & lit lanes are strictly locked once START is pressed; extra balls only raise activeBet.
       this.activeBet += 1;
       this.stats.totalBetBalls += 1;
-      this.upgradeLanesForActiveBet();
       return;
     }
 
     this.stagedBetBalls += 1;
     if (this.phase === 'ROUND_MISS') {
       this.phase = 'IDLE';
-    }
-  }
-
-  private upgradeLanesForActiveBet(): void {
-    const tierSpec = getBetTierSpec(this.activeBet);
-    const currentLitCount = this.lanes.filter((l) => l.lit).length;
-    const needed = tierSpec.litLaneCount - currentLitCount;
-    if (needed <= 0) return;
-
-    const unlitIndices = this.lanes.filter((l) => !l.lit).map((l) => l.index);
-    for (let i = unlitIndices.length - 1; i > 0; i--) {
-      const j = this.rng.int(0, i);
-      [unlitIndices[i], unlitIndices[j]] = [unlitIndices[j], unlitIndices[i]];
-    }
-
-    const weightedPool = tierSpec.multiplierPool.map((item) => ({
-      value: item.multiplier,
-      weight: item.weight,
-    }));
-
-    const newlyLit = unlitIndices.slice(0, needed);
-    for (const laneIdx of newlyLit) {
-      const multiplier = this.rng.pickWeighted(weightedPool);
-      this.lanes[laneIdx] = {
-        index: laneIdx,
-        lit: true,
-        multiplier,
-        tier: classifyLaneTier(multiplier),
-      };
-    }
-
-    const hasRainbow = this.lanes.some((l) => l.tier === 'rainbow');
-    if (!hasRainbow && newlyLit.length > 0 && this.rng.next() < tierSpec.rainbowChance) {
-      const luckyIdx = newlyLit[this.rng.int(0, newlyLit.length - 1)];
-      this.lanes[luckyIdx] = {
-        index: luckyIdx,
-        lit: true,
-        multiplier: 12,
-        tier: 'rainbow',
-      };
     }
   }
 
@@ -308,7 +278,7 @@ export class RoundRules {
     this.activeBet = this.stagedBetBalls;
     this.stagedBetBalls = 0;
     this.stats.totalBetBalls += this.activeBet;
-    this.lanes = this.generateLanesForBet(this.activeBet);
+    this.lanes = this.generateLanes();
     this.phase = 'BET_SPINNING';
     return true;
   }
@@ -385,21 +355,40 @@ export class RoundRules {
   }
 
   /**
-   * Dispenses one physical steel ball out of the lower payout chute into the separate lower payout tray.
+   * Dispenses up to `count` physical steel balls out of the lower payout chute into the separate lower payout tray.
    * Does NOT add directly to basketBalls — player collects (or semi-auto collects) from payoutTrayBalls!
    */
-  public dispenseOnePayoutBall(): boolean {
+  public dispensePayoutBalls(count: number): number {
     if (this.pendingPayoutBalls <= 0) {
-      return false;
+      return 0;
     }
-    this.pendingPayoutBalls -= 1;
-    this.payoutTrayBalls += 1;
+    const requested = Math.max(1, Math.floor(count));
+    const dispensed = Math.min(this.pendingPayoutBalls, requested);
+    this.pendingPayoutBalls -= dispensed;
+    this.payoutTrayBalls += dispensed;
     this.updateMilestones();
 
     if (this.pendingPayoutBalls === 0 && this.phase === 'PAYOUT_WIN') {
       this.phase = 'IDLE';
     }
-    return true;
+    return dispensed;
+  }
+
+  /**
+   * Dispenses one physical steel ball out of the lower payout chute into the separate lower payout tray.
+   */
+  public dispenseOnePayoutBall(): boolean {
+    return this.dispensePayoutBalls(1) === 1;
+  }
+
+  /**
+   * Immediately settles all remaining pending payout balls into the lower payout tray.
+   */
+  public dispenseAllPayoutBalls(): number {
+    if (this.pendingPayoutBalls <= 0) {
+      return 0;
+    }
+    return this.dispensePayoutBalls(this.pendingPayoutBalls);
   }
 
   /**
@@ -432,8 +421,9 @@ export class RoundRules {
     this.phase = 'SESSION_OVER';
   }
 
-  public generateLanesForBet(bet: number): LaneLightState[] {
-    const tierSpec = getBetTierSpec(bet);
+  public generateLanes(): LaneLightState[] {
+    const rule = FIXED_LANE_PAYOUT_RULE;
+    const litLaneCount = this.rng.int(rule.minLitLaneCount, rule.maxLitLaneCount);
 
     const lanes = createEmptyLanes();
     const indices = Array.from({ length: MACHINE_CONFIG.slotCount }, (_, i) => i);
@@ -443,8 +433,8 @@ export class RoundRules {
       [indices[i], indices[j]] = [indices[j], indices[i]];
     }
 
-    const chosen = indices.slice(0, tierSpec.litLaneCount);
-    const weightedPool = tierSpec.multiplierPool.map((item) => ({
+    const chosen = indices.slice(0, litLaneCount);
+    const weightedPool = rule.multiplierPool.map((item) => ({
       value: item.multiplier,
       weight: item.weight,
     }));
@@ -459,7 +449,7 @@ export class RoundRules {
       };
     }
 
-    if (this.rng.next() < tierSpec.rainbowChance) {
+    if (this.rng.next() < rule.rainbowChance) {
       const luckyIdx = chosen[this.rng.int(0, chosen.length - 1)];
       lanes[luckyIdx] = {
         index: luckyIdx,
@@ -470,6 +460,11 @@ export class RoundRules {
     }
 
     return lanes;
+  }
+
+  /** Backward-compatible alias; multiplier rolling is strictly independent of bet count. */
+  public generateLanesForBet(_bet?: number): LaneLightState[] {
+    return this.generateLanes();
   }
 
   private updateMilestones(): void {

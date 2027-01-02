@@ -1,4 +1,4 @@
-import { BET_LADDER_TIERS, MACHINE_CONFIG } from '../config/machineConfig';
+import { MACHINE_CONFIG } from '../config/machineConfig';
 import type { MachineSnapshot } from '../core/types';
 
 interface ControlOverlayProps {
@@ -8,6 +8,7 @@ interface ControlOverlayProps {
   onEndHoldFeed: () => void;
   onFeedFive: () => void;
   onConfirmStart: () => void;
+  onSkipPayout: () => void;
   onCollectPayout: () => void;
   onBuyPack: () => void;
   onBeginCharge: () => void;
@@ -25,6 +26,7 @@ export function ControlOverlay({
   onEndHoldFeed,
   onFeedFive,
   onConfirmStart,
+  onSkipPayout,
   onCollectPayout,
   onBuyPack,
   onBeginCharge,
@@ -47,8 +49,8 @@ export function ControlOverlay({
     (snapshot.basketBalls > 0 || hasUncollectedRewards);
   const pullPercent = Math.round(snapshot.pullRatio * 100);
   const currentBetDisplay = snapshot.activeBet > 0 ? snapshot.activeBet : snapshot.stagedBetBalls + snapshot.inFunnelBalls;
-  const activeTier = BET_LADDER_TIERS[Math.min(BET_LADDER_TIERS.length - 1, Math.max(0, snapshot.ladderLevel))];
   const litMultipliers = snapshot.lanes.filter((l) => l.lit).map((l) => l.multiplier);
+  const litLaneCount = litMultipliers.length;
   const maxLitMult = litMultipliers.length > 0 ? Math.max(...litMultipliers) : 12;
   const recentHits = snapshot.stats.recentOutcomes.slice(0, 4);
 
@@ -108,7 +110,7 @@ export function ControlOverlay({
         </div>
 
         <div className="wing-tier-pill">
-          <span>当前亮 {activeTier.litLaneCount} 道</span>
+          <span>当前亮 {litLaneCount} 道</span>
           <strong>最高 ×{maxLitMult}</strong>
         </div>
 
@@ -142,9 +144,9 @@ export function ControlOverlay({
         aria-live="polite"
       >
         {snapshot.pendingPayoutBalls > 0 ? (
-          <span className="guide-step guide-active">
-            🎉 出珠口瀑布吐珠中！剩余 {snapshot.pendingPayoutBalls} 颗正落入下方独立接珠盘...
-          </span>
+          <button type="button" className="guide-buy-inline" onClick={onSkipPayout}>
+            🎉 出珠瀑布吐珠中！剩余 {snapshot.pendingPayoutBalls} 颗 · 点击或按 E 立即结完
+          </button>
         ) : hasUncollectedRewards ? (
           <button type="button" className="guide-buy-inline" onClick={onCollectPayout}>
             ✨ 下方出珠盘有 +{snapshot.payoutTrayBalls} 颗奖励珠 · 点此或点击下盘 / 按 E 收进左篮
@@ -156,7 +158,7 @@ export function ControlOverlay({
         ) : isReadyToLaunch ? (
           <>
             <span className="guide-step">
-              {snapshot.weakShotReturned ? '力度太轻已回退（不扣珠）' : `本局已押 ${snapshot.activeBet} 珠（仍可放珠加注）`}
+              {snapshot.weakShotReturned ? '力度太轻已回退（不扣珠）' : `本局已押 ${snapshot.activeBet} 珠（倍率已锁定，仍可放珠加注）`}
             </span>
             <span className="guide-arrow">→</span>
             <span className="guide-step guide-active">
@@ -232,6 +234,15 @@ export function ControlOverlay({
         <div className="mobile-status-strip">
           {snapshot.pendingPayoutBalls > 0 ? (
             <span className="m-status-win">🎉 出珠瀑布中 · 剩余 {snapshot.pendingPayoutBalls} 颗</span>
+          ) : snapshot.pendingPayoutBalls > 0 ? (
+            <button
+              type="button"
+              className="m-btn m-btn-hero m-btn-collect"
+              onClick={onSkipPayout}
+            >
+              <strong className="m-hero-label">⚡ 立即结完 (+{snapshot.pendingPayoutBalls})</strong>
+              <span className="m-hero-sub">跳过出珠动画，直接落盘结算</span>
+            </button>
           ) : hasUncollectedRewards ? (
             <span className="m-status-win">✨ 下盘有 +{snapshot.payoutTrayBalls} 颗奖励珠 · 点右侧收珠</span>
           ) : snapshot.phase === 'BET_SPINNING' ? (
@@ -297,6 +308,15 @@ export function ControlOverlay({
                 {snapshot.isPulling ? `蓄力 ${pullPercent}% · 松手发射` : '按住蓄力发射'}
               </strong>
               <span className="m-hero-sub">也可直接向下拖 3D 弹簧杆</span>
+            </button>
+          ) : snapshot.pendingPayoutBalls > 0 ? (
+            <button
+              type="button"
+              className="m-btn m-btn-hero m-btn-collect"
+              onClick={onSkipPayout}
+            >
+              <strong className="m-hero-label">⚡ 立即结完 (+{snapshot.pendingPayoutBalls})</strong>
+              <span className="m-hero-sub">跳过出珠动画，直接落盘结算</span>
             </button>
           ) : hasUncollectedRewards ? (
             <button

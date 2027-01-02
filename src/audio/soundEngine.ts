@@ -12,6 +12,7 @@ export class SoundEngine {
   private muted = false;
   private volume = 0.72;
   private lastImpactTime = 0;
+  private lastPayoutClinkTime = 0;
   private activeVoices = 0;
   private readonly maxVoices = 14;
 
@@ -234,6 +235,8 @@ export class SoundEngine {
   public playPayoutBallClink(indexInBurst: number): void {
     if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
+    if (now - this.lastPayoutClinkTime < 0.042 || this.activeVoices >= this.maxVoices + 4) return;
+    this.lastPayoutClinkTime = now;
     const jitter = 0.94 + Math.random() * 0.12;
     const pitchBoost = 1 + Math.min(indexInBurst, 28) * 0.018;
 

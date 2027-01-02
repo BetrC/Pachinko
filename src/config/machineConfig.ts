@@ -9,12 +9,10 @@ export interface BallMaterialSpec {
   density: number;
 }
 
-export interface BetTierSpec {
-  /** 0..5 ladder tier corresponding to headboard ×2 / ×4 / ×6 / ×8 / ×10 / ×12 MAX */
-  ladderLevel: number;
-  minBet: number;
-  litLaneCount: number;
-  /** Weighted multiplier pool for each lit lane */
+export interface FixedLanePayoutRule {
+  minLitLaneCount: number;
+  maxLitLaneCount: number;
+  /** Weighted multiplier pool for each lit lane (independent of bet count) */
   multiplierPool: ReadonlyArray<{ multiplier: number; weight: number }>;
   /** Chance to upgrade one lit lane to rainbow jackpot (x12) */
   rainbowChance: number;
@@ -64,6 +62,8 @@ export const MACHINE_CONFIG = {
   betSpinDuration: 0.95,
   payoutIntervalMin: 0.04,
   payoutIntervalMax: 0.095,
+  payoutFastInterval: 0.036,
+  payoutMaxDurationSec: 3.8,
   hitStopDuration: 0.042,
   nearMissSlowMoScale: 0.42,
   nearMissSlowMoDuration: 0.36,
@@ -88,94 +88,22 @@ export const BALL_MATERIALS: Record<BallMaterialKind, BallMaterialSpec> = {
   },
 };
 
-export const BET_LADDER_TIERS: ReadonlyArray<BetTierSpec> = [
-  {
-    ladderLevel: 0,
-    minBet: 1,
-    litLaneCount: 3,
-    multiplierPool: [
-      { multiplier: 2, weight: 24 },
-      { multiplier: 3, weight: 46 },
-      { multiplier: 5, weight: 30 },
-    ],
-    rainbowChance: 0.035,
-  },
-  {
-    ladderLevel: 1,
-    minBet: 3,
-    litLaneCount: 4,
-    multiplierPool: [
-      { multiplier: 2, weight: 52 },
-      { multiplier: 3, weight: 32 },
-      { multiplier: 4, weight: 10 },
-      { multiplier: 5, weight: 6 },
-    ],
-    rainbowChance: 0.04,
-  },
-  {
-    ladderLevel: 2,
-    minBet: 5,
-    litLaneCount: 5,
-    multiplierPool: [
-      { multiplier: 1, weight: 30 },
-      { multiplier: 2, weight: 46 },
-      { multiplier: 3, weight: 14 },
-      { multiplier: 4, weight: 6 },
-      { multiplier: 6, weight: 4 },
-    ],
-    rainbowChance: 0.045,
-  },
-  {
-    ladderLevel: 3,
-    minBet: 8,
-    litLaneCount: 6,
-    multiplierPool: [
-      { multiplier: 1, weight: 48 },
-      { multiplier: 2, weight: 38 },
-      { multiplier: 3, weight: 8 },
-      { multiplier: 5, weight: 4 },
-      { multiplier: 8, weight: 2 },
-    ],
-    rainbowChance: 0.055,
-  },
-  {
-    ladderLevel: 4,
-    minBet: 12,
-    litLaneCount: 6,
-    multiplierPool: [
-      { multiplier: 1, weight: 54 },
-      { multiplier: 2, weight: 34 },
-      { multiplier: 3, weight: 6 },
-      { multiplier: 6, weight: 4 },
-      { multiplier: 10, weight: 2 },
-    ],
-    rainbowChance: 0.065,
-  },
-  {
-    ladderLevel: 5,
-    minBet: 20,
-    litLaneCount: 7,
-    multiplierPool: [
-      { multiplier: 1, weight: 69 },
-      { multiplier: 2, weight: 23 },
-      { multiplier: 3, weight: 4 },
-      { multiplier: 6, weight: 2 },
-      { multiplier: 10, weight: 2 },
-    ],
-    rainbowChance: 0.085,
-  },
-];
-
-export function getBetTierSpec(bet: number): BetTierSpec {
-  const normalized = Math.max(MACHINE_CONFIG.minBet, Math.floor(bet));
-  let matched = BET_LADDER_TIERS[0];
-  for (const tier of BET_LADDER_TIERS) {
-    if (normalized >= tier.minBet) {
-      matched = tier;
-    }
-  }
-  return matched;
-}
+/**
+ * Unified fixed lane & multiplier rule — completely independent of bet count.
+ * Randomly lights 4 or 5 lanes (50/50) out of 11, giving ~98.9% expected RTP across all bet sizes.
+ */
+export const FIXED_LANE_PAYOUT_RULE: FixedLanePayoutRule = {
+  minLitLaneCount: 4,
+  maxLitLaneCount: 5,
+  multiplierPool: [
+    { multiplier: 1, weight: 32 },
+    { multiplier: 2, weight: 38 },
+    { multiplier: 3, weight: 18 },
+    { multiplier: 5, weight: 9 },
+    { multiplier: 8, weight: 3 },
+  ],
+  rainbowChance: 0.05,
+};
 
 export const PRIZE_MILESTONES: ReadonlyArray<PrizeMilestone> = [
   { id: 'sticker', name: '好运贴纸', icon: '🎟️', requiredPeakBalls: 40 },

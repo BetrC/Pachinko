@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getBetTierSpec, MACHINE_CONFIG } from '../config/machineConfig';
+import { FIXED_LANE_PAYOUT_RULE, MACHINE_CONFIG } from '../config/machineConfig';
 import { createRng } from './rng';
 import { RoundRules } from './roundRules';
 
@@ -26,9 +26,10 @@ describe('RoundRules — Unlimited feeding, separate payout tray & mall economy'
     // Feed 25 balls in one single round (way above old 5-ball cap!)
     expect(rules.feedBatchBalls(25)).toBe(25);
     expect(rules.stagedBetBalls).toBe(25);
-    expect(rules.getLadderLevel()).toBe(5);
     expect(rules.confirmStartRound()).toBe(true);
-    expect(rules.lanes.filter((l) => l.lit).length).toBe(7);
+    const litCount = rules.lanes.filter((l) => l.lit).length;
+    expect(litCount).toBeGreaterThanOrEqual(FIXED_LANE_PAYOUT_RULE.minLitLaneCount);
+    expect(litCount).toBeLessThanOrEqual(FIXED_LANE_PAYOUT_RULE.maxLitLaneCount);
 
     // Lose the round
     rules.finishBetSpin();
@@ -120,58 +121,91 @@ describe('RoundRules — Unlimited feeding, separate payout tray & mall economy'
     expect(rules.activeBet).toBe(5);
   });
 
-  it('allows feeding AFTER pressing start (adds to activeBet before launch, pre-stages next round after launch) and pays exact bet * multiplier', () => {
+  it('locks lanes & multipliers once START is pressed, even if player feeds more balls before launch', () => {
     const rules = new RoundRules(createRng(314));
     const startBalls = rules.basketBalls;
 
-    // Start with 1 ball -> 3 lit lanes
+    // Start with 1 ball -> lanes & multipliers are locked immediately on START
     expect(rules.feedOneBall()).toBe(true);
     expect(rules.confirmStartRound()).toBe(true);
-    rules.finishBetSpin();
-    expect(rules.phase).toBe('READY_TO_LAUNCH');
-    expect(rules.activeBet).toBe(1);
-    expect(rules.lanes.filter((l) => l.lit).length).toBe(3);
+    expect(rules.phase).toBe('BET_SPINNING');
+    const lockedLanesSnapshot = structuredClone(rules.lanes);
+    const lockedLadderLevel = rules.getLadderLevel();
 
-    // Feed 2 more balls AFTER pressing start (before launching) -> activeBet becomes 3 and upgrades to 4 lit lanes!
+    // Feed 2 balls during BET_SPINNING -> activeBet increases, lanes & ladderLevel stay 100% locked!
     expect(rules.tossIntoFunnel(2)).toBe(2);
     expect(rules.commitOneFunnelBall()).toBe(true);
     expect(rules.commitOneFunnelBall()).toBe(true);
     expect(rules.activeBet).toBe(3);
-    expect(rules.lanes.filter((l) => l.lit).length).toBe(4);
-    expect(rules.basketBalls).toBe(startBalls - 3);
+    expect(rules.lanes).toEqual(lockedLanesSnapshot);
+    expect(rules.getLadderLevel()).toBe(lockedLadderLevel);
+
+    // Transition to READY_TO_LAUNCH and feed 10 more balls -> still 100% locked!
+    rules.finishBetSpin();
+    expect(rules.phase).toBe('READY_TO_LAUNCH');
+    expect(rules.tossIntoFunnel(10)).toBe(10);
+    for (let i = 0; i < 10; i++) {
+      expect(rules.commitOneFunnelBall()).toBe(true);
+    }
+    expect(rules.activeBet).toBe(13);
+    expect(rules.lanes).toEqual(lockedLanesSnapshot);
+    expect(rules.getLadderLevel()).toBe(lockedLadderLevel);
+    expect(rules.basketBalls).toBe(startBalls - 13);
 
     // Launch ball, then pre-feed 2 balls during BALL_IN_PLAY -> queued cleanly into stagedBetBalls for next round!
     rules.markBallLaunched();
     expect(rules.tossIntoFunnel(2)).toBe(2);
     expect(rules.commitOneFunnelBall()).toBe(true);
     expect(rules.commitOneFunnelBall()).toBe(true);
-    expect(rules.activeBet).toBe(3);
+    expect(rules.activeBet).toBe(13);
     expect(rules.stagedBetBalls).toBe(2);
 
     // Resolve win -> exact payout = activeBet * multiplier (zero extra ball!)
     const litLane = rules.lanes.find((l) => l.lit)!;
     const outcome = rules.resolveSlotLanding(litLane.index);
-    expect(outcome.payout).toBe(3 * litLane.multiplier);
-    let dispensed = 0;
-    while (rules.dispenseOnePayoutBall()) dispensed += 1;
-    expect(dispensed).toBe(3 * litLane.multiplier);
-    expect(rules.payoutTrayBalls).toBe(3 * litLane.multiplier);
+    expect(outcome.payout).toBe(13 * litLane.multiplier);
+    const dispensed = rules.dispenseAllPayoutBalls();
+    expect(dispensed).toBe(13 * litLane.multiplier);
+    expect(rules.payoutTrayBalls).toBe(13 * litLane.multiplier);
+    expect(rules.phase).toBe('IDLE');
     // Pre-staged next round balls remain intact!
     expect(rules.stagedBetBalls).toBe(2);
   });
 
-  it('maintains balanced arcade RTP between 0.88 and 1.12 across all unlimited bet brackets', () => {
+  it('dispenses 3,000+ reward balls cleanly via batch dispensing and instant skip', () => {
+    const rules = new RoundRules(createRng(999));
+    rules.queueCheatPayoutBalls(3000);
+    expect(rules.pendingPayoutBalls).toBe(3000);
+
+    // Dispense in batches of 75
+    let totalDispensed = 0;
+    for (let i = 0; i < 10; i++) {
+      totalDispensed += rules.dispensePayoutBalls(75);
+    }
+    expect(totalDispensed).toBe(750);
+    expect(rules.pendingPayoutBalls).toBe(2250);
+    expect(rules.payoutTrayBalls).toBe(750);
+
+    // Instant skip remaining 2250 balls
+    expect(rules.dispenseAllPayoutBalls()).toBe(2250);
+    expect(rules.pendingPayoutBalls).toBe(0);
+    expect(rules.payoutTrayBalls).toBe(3000);
+    expect(rules.stats.unlockedPrizeIds.length).toBeGreaterThan(0);
+  });
+
+  it('uses unified bet-independent 4-5 lit lanes rule with balanced arcade RTP between 0.88 and 1.12', () => {
     const rng = createRng(2026);
     const rules = new RoundRules(rng);
 
-    for (const bet of [1, 3, 5, 8, 12, 25]) {
-      const spec = getBetTierSpec(bet);
+    for (const bet of [1, 5, 25, 100]) {
       let totalIn = 0;
       let totalOut = 0;
       const rounds = 10_000;
       for (let r = 0; r < rounds; r++) {
         const lanes = rules.generateLanesForBet(bet);
-        expect(lanes.filter((l) => l.lit).length).toBe(spec.litLaneCount);
+        const litCount = lanes.filter((l) => l.lit).length;
+        expect(litCount).toBeGreaterThanOrEqual(FIXED_LANE_PAYOUT_RULE.minLitLaneCount);
+        expect(litCount).toBeLessThanOrEqual(FIXED_LANE_PAYOUT_RULE.maxLitLaneCount);
         const landedSlot = rng.int(0, MACHINE_CONFIG.slotCount - 1);
         totalIn += bet;
         if (lanes[landedSlot].lit) {

@@ -59,6 +59,8 @@ export class SimulatorEngine {
   private payoutDelayTimer = 0;
   private payoutAccum = 0;
   private payoutBurstIndex = 0;
+  private payoutWaveTotal = 0;
+  private payoutRemainingTime = 0;
   private payoutTierActive: LaneTier = 'gold';
   private autoContinueTimer = 0;
 
@@ -175,23 +177,47 @@ export class SimulatorEngine {
     }
 
     // 4. Cascading physical payout waterfall out of LowerSpoutMouth into the separate lower Payout Basin!
-    // Runs both on winning rounds AND whenever the +25 Cheat Button is pressed!
+    // Uses adaptive batch dispensing so small wins stay tactile 1-by-1 while 3,000+ jackpots finish in ~3.8s!
     if (this.rules.pendingPayoutBalls > 0) {
       if (this.payoutDelayTimer > 0) {
         this.payoutDelayTimer = Math.max(0, this.payoutDelayTimer - rawDt);
       } else {
+        this.payoutRemainingTime = Math.max(0, this.payoutRemainingTime - rawDt);
         const remaining = this.rules.pendingPayoutBalls;
+        const isSmallPayout = this.payoutWaveTotal <= 15;
         const speedUp = Math.min(1, this.payoutBurstIndex / 10);
-        const interval = remaining > 20 ? 0.04 : 0.092 - speedUp * 0.048;
+        const interval = isSmallPayout
+          ? 0.092 - speedUp * 0.048
+          : MACHINE_CONFIG.payoutFastInterval;
 
         this.payoutAccum += rawDt;
         if (this.payoutAccum >= interval) {
-          this.payoutAccum = 0;
-          if (this.rules.dispenseOnePayoutBall()) {
-            this.scene.basketAndTray.spawnPayoutBallArc(this.payoutTierActive, 1);
+          const steps = Math.min(4, Math.floor(this.payoutAccum / interval));
+          this.payoutAccum -= steps * interval;
+
+          let batchCount: number;
+          if (isSmallPayout) {
+            batchCount = Math.min(remaining, steps);
+          } else {
+            const ticksLeft = Math.max(1, Math.ceil(this.payoutRemainingTime / interval));
+            const baseBatch = Math.ceil((remaining * steps) / ticksLeft);
+            const rampCap = Math.max(1, Math.ceil((this.payoutWaveTotal / 120) * (this.payoutBurstIndex + 1)));
+            batchCount =
+              this.payoutBurstIndex < 4 && ticksLeft > 6
+                ? Math.min(baseBatch, rampCap)
+                : baseBatch;
+            batchCount = Math.min(remaining, Math.max(1, batchCount));
+          }
+
+          const dispensed = this.rules.dispensePayoutBalls(batchCount);
+          if (dispensed > 0) {
+            const visualBalls = dispensed > 1 ? 2 : 1;
+            this.scene.basketAndTray.spawnPayoutBallArc(this.payoutTierActive, dispensed, visualBalls);
             this.scene.basketAndTray.setPayoutTrayBallCount(this.rules.payoutTrayBalls);
             this.audio.playPayoutBallClink(this.payoutBurstIndex++);
             if (this.rules.pendingPayoutBalls === 0) {
+              this.payoutWaveTotal = 0;
+              this.payoutRemainingTime = 0;
               this.audio.playPayoutComplete();
             }
             this.uiDirty = true;
@@ -277,7 +303,8 @@ export class SimulatorEngine {
         const outcome = this.rules.resolveSlotLanding(landed.slotIndex);
         if (outcome.won) {
           this.winningSlotIndex = landed.slotIndex;
-          this.winFlashTimer = Math.max(1.5, outcome.payout * 0.08 + 0.8);
+          this.schedulePayoutPacing();
+          this.winFlashTimer = Math.min(5.0, Math.max(1.5, this.payoutRemainingTime + 0.8));
           this.hitStopTimer = MACHINE_CONFIG.hitStopDuration;
           this.payoutDelayTimer = 0.16;
           this.payoutAccum = 0;
@@ -440,18 +467,54 @@ export class SimulatorEngine {
   }
 
   private onFunnelBallEntered(): void {
-    const prevLitCount = this.rules.lanes.filter((l) => l.lit).length;
     if (this.rules.commitOneFunnelBall()) {
-      const nextLitCount = this.rules.lanes.filter((l) => l.lit).length;
       this.scene?.playfield.triggerNeonFeedWave();
       this.audio.playFeedBallClick(this.rules.getCurrentBetForDisplay());
-      if (nextLitCount > prevLitCount) {
-        const hasHighTier = this.rules.lanes.some((l) => l.tier === 'gold' || l.tier === 'rainbow');
-        this.audio.playMarqueeLock(hasHighTier);
-      }
       this.vibrate(8);
       this.uiDirty = true;
     }
+  }
+
+  private schedulePayoutPacing(): void {
+    const total = this.rules.pendingPayoutBalls;
+    if (total <= 0) {
+      this.payoutWaveTotal = 0;
+      this.payoutRemainingTime = 0;
+      return;
+    }
+    const targetDuration =
+      total <= 15
+        ? total * 0.072
+        : Math.min(
+            MACHINE_CONFIG.payoutMaxDurationSec,
+            0.95 + Math.log10(total / 10) * 1.15,
+          );
+    this.payoutWaveTotal = Math.max(this.payoutWaveTotal, total);
+    this.payoutRemainingTime = Math.min(
+      MACHINE_CONFIG.payoutMaxDurationSec,
+      Math.max(this.payoutRemainingTime, targetDuration),
+    );
+  }
+
+  /**
+   * Immediately settles all remaining pending payout balls into the lower payout tray.
+   */
+  public skipPendingPayout(): void {
+    this.audio.unlock();
+    if (this.rules.pendingPayoutBalls <= 0) return;
+    const dispensed = this.rules.dispenseAllPayoutBalls();
+    if (dispensed <= 0) return;
+
+    this.payoutDelayTimer = 0;
+    this.payoutAccum = 0;
+    this.payoutWaveTotal = 0;
+    this.payoutRemainingTime = 0;
+    this.winFlashTimer = Math.min(this.winFlashTimer, 1.0);
+
+    this.scene?.basketAndTray.spawnPayoutBallArc(this.payoutTierActive, dispensed, Math.min(4, dispensed));
+    this.scene?.basketAndTray.setPayoutTrayBallCount(this.rules.payoutTrayBalls);
+    this.audio.playPayoutComplete();
+    this.emitSnapshot();
   }
 
   public beginHoldFeed(): void {
@@ -545,6 +608,7 @@ export class SimulatorEngine {
     this.audio.unlock();
     const added = this.rules.queueCheatPayoutBalls(MACHINE_CONFIG.cheatBallCount);
     this.payoutTierActive = 'gold';
+    this.schedulePayoutPacing();
     this.payoutDelayTimer = 0.08;
     this.payoutAccum = 0;
     this.payoutBurstIndex = 0;
@@ -573,6 +637,10 @@ export class SimulatorEngine {
     this.isChargingByKeyOrButton = false;
     this.isHoldFeeding = false;
     this.weakShotReturned = false;
+    this.payoutDelayTimer = 0;
+    this.payoutAccum = 0;
+    this.payoutWaveTotal = 0;
+    this.payoutRemainingTime = 0;
     this.scene?.setDramaticFocus(false);
     this.scene?.basketAndTray.flushAllFunnelBalls();
     this.scene?.basketAndTray.setBasketBallCount(this.rules.basketBalls);
@@ -670,7 +738,9 @@ export class SimulatorEngine {
     if (!hit) return;
 
     if (hit.kind === 'payoutTray') {
-      if (this.rules.payoutTrayBalls > 0) {
+      if (this.rules.pendingPayoutBalls > 0) {
+        this.skipPendingPayout();
+      } else if (this.rules.payoutTrayBalls > 0) {
         this.collectPayoutTray();
       }
       return;
@@ -764,7 +834,11 @@ export class SimulatorEngine {
       this.confirmStartRound();
     } else if (e.code === 'KeyE') {
       e.preventDefault();
-      this.collectPayoutTray();
+      if (this.rules.pendingPayoutBalls > 0) {
+        this.skipPendingPayout();
+      } else {
+        this.collectPayoutTray();
+      }
     } else if (e.code === 'KeyC') {
       e.preventDefault();
       this.triggerCheatPayout25();

@@ -81,6 +81,7 @@ export function App() {
             onEndHoldFeed={() => engine.endHoldFeed()}
             onFeedFive={() => engine.feedBatchBalls(5)}
             onConfirmStart={() => engine.confirmStartRound()}
+            onSkipPayout={() => engine.skipPendingPayout()}
             onCollectPayout={() => engine.collectPayoutTray()}
             onBuyPack={() => engine.buyBallPack()}
             onBeginCharge={() => engine.beginButtonCharge()}
