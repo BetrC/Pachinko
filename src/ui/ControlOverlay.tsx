@@ -10,7 +10,8 @@ interface ControlOverlayProps {
   onConfirmStart: () => void;
   onSkipPayout: () => void;
   onCollectPayout: () => void;
-  onBuyPack: () => void;
+  onClaimDailyFree: () => void;
+  onExchangeCard: () => void;
   onBeginCharge: () => void;
   onReleaseCharge: () => void;
 }
@@ -28,22 +29,16 @@ export function ControlOverlay({
   onConfirmStart,
   onSkipPayout,
   onCollectPayout,
-  onBuyPack,
+  onClaimDailyFree,
+  onExchangeCard,
   onBeginCharge,
   onReleaseCharge,
 }: ControlOverlayProps) {
   const isReadyToLaunch = snapshot.phase === 'READY_TO_LAUNCH';
   const isWaiting = snapshot.phase === 'IDLE' || snapshot.phase === 'ROUND_MISS';
   const hasUncollectedRewards = snapshot.payoutTrayBalls > 0 && snapshot.pendingPayoutBalls === 0;
-  const needsPack =
-    isWaiting &&
-    snapshot.basketBalls === 0 &&
-    snapshot.stagedBetBalls === 0 &&
-    snapshot.inFunnelBalls === 0 &&
-    snapshot.payoutTrayBalls === 0 &&
-    snapshot.pendingPayoutBalls === 0;
-  const canBuyPack = needsPack && snapshot.cashYen >= MACHINE_CONFIG.packPriceYen;
-  const canBuyAnytime = snapshot.cashYen >= MACHINE_CONFIG.packPriceYen;
+  const canClaimFree = snapshot.canClaimDailyFree;
+  const canExchangeCard = snapshot.cards >= 1;
   const canFeed =
     snapshot.phase !== 'SESSION_OVER' &&
     (snapshot.basketBalls > 0 || hasUncollectedRewards);
@@ -77,13 +72,11 @@ export function ControlOverlay({
         </div>
 
         <div className="wing-sub-row">
-          <span>现金余额 <b>¥{snapshot.cashYen}</b></span>
-          <span className={snapshot.netProfitYen >= 0 ? 'wing-pos' : 'wing-neg'}>
-            盈亏 {snapshot.netProfitYen >= 0 ? '+' : '-'}¥{Math.abs(snapshot.netProfitYen).toFixed(0)}
-          </span>
+          <span>弹珠卡 <b>🃏 {snapshot.cards} 张</b></span>
+          <span className="wing-pos">今日得分 {snapshot.dailyScore}</span>
         </div>
 
-        <div className="wing-action-label">快捷放珠 / 购珠</div>
+        <div className="wing-action-label">快捷放珠 / 每日补给</div>
         <div className="wing-btn-grid">
           <button type="button" className="wing-btn" disabled={!canFeed} onClick={onFeedOne}>
             +1 珠
@@ -91,8 +84,8 @@ export function ControlOverlay({
           <button type="button" className="wing-btn wing-btn-amber" disabled={!canFeed} onClick={onFeedFive}>
             +5 连投
           </button>
-          <button type="button" className="wing-btn wing-btn-green" disabled={!canBuyAnytime} onClick={onBuyPack}>
-            ¥{MACHINE_CONFIG.packPriceYen}换{MACHINE_CONFIG.packBallCount}
+          <button type="button" className="wing-btn wing-btn-green" disabled={!canClaimFree} onClick={onClaimDailyFree}>
+            免费+{MACHINE_CONFIG.dailyFreeBalls}
           </button>
         </div>
 
@@ -170,9 +163,13 @@ export function ControlOverlay({
             ⚡ 钢珠下落中 · 落入亮灯道即可爆珠
             {snapshot.stagedBetBalls > 0 ? `（已预投下局 ${snapshot.stagedBetBalls} 珠）` : '（也可提前放珠预投下局）'}
           </span>
-        ) : canBuyPack ? (
-          <button type="button" className="guide-buy-inline" onClick={onBuyPack}>
-            左篮珠尽 · 点此花 ¥{MACHINE_CONFIG.packPriceYen} 再购 {MACHINE_CONFIG.packBallCount} 颗（或按 C 作弊吐 25 珠）
+        ) : canClaimFree && snapshot.basketBalls < MACHINE_CONFIG.minBet ? (
+          <button type="button" className="guide-buy-inline" onClick={onClaimDailyFree}>
+            弹珠不足 · 点此免费领取 +{MACHINE_CONFIG.dailyFreeBalls} 颗每日弹珠
+          </button>
+        ) : canExchangeCard && snapshot.basketBalls < MACHINE_CONFIG.minBet ? (
+          <button type="button" className="guide-buy-inline" onClick={onExchangeCard}>
+            弹珠不足 · 点此用 1 张弹珠卡兑换 +{MACHINE_CONFIG.cardExchangeRate} 颗弹珠
           </button>
         ) : snapshot.stagedBetBalls > 0 || snapshot.inFunnelBalls > 0 ? (
           <>
@@ -256,7 +253,7 @@ export function ControlOverlay({
           ) : (
             <span>
               左篮 <strong>{snapshot.basketBalls}</strong> 珠 · 本局已投{' '}
-              <strong>{snapshot.stagedBetBalls + snapshot.inFunnelBalls}</strong> 珠 · 现金 ¥{snapshot.cashYen}
+              <strong>{snapshot.stagedBetBalls + snapshot.inFunnelBalls}</strong> 珠 · 弹珠卡 🃏{snapshot.cards}
             </span>
           )}
         </div>
@@ -327,14 +324,14 @@ export function ControlOverlay({
               <strong className="m-hero-label">收珠入篮 +{snapshot.payoutTrayBalls}</strong>
               <span className="m-hero-sub">点击掬进左侧已有珠篮</span>
             </button>
-          ) : canBuyPack ? (
+          ) : canClaimFree && snapshot.basketBalls < MACHINE_CONFIG.minBet ? (
             <button
               type="button"
               className="m-btn m-btn-hero m-btn-collect"
-              onClick={onBuyPack}
+              onClick={onClaimDailyFree}
             >
-              <strong className="m-hero-label">¥{MACHINE_CONFIG.packPriceYen} 购 {MACHINE_CONFIG.packBallCount} 珠</strong>
-              <span className="m-hero-sub">左篮已空 · 兑换新钢珠</span>
+              <strong className="m-hero-label">免费领 +{MACHINE_CONFIG.dailyFreeBalls} 珠</strong>
+              <span className="m-hero-sub">每日免费补给（余 {snapshot.dailyClaimsLeft} 次）</span>
             </button>
           ) : (
             <button

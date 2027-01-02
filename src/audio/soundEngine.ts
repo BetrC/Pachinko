@@ -8,25 +8,161 @@ import type { LaneTier } from '../core/types';
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private bgmGain: GainNode | null = null;
   private material: BallMaterialKind = 'steel';
   private muted = false;
+  private bgmEnabled = true;
   private volume = 0.72;
   private lastImpactTime = 0;
   private lastPayoutClinkTime = 0;
   private activeVoices = 0;
   private readonly maxVoices = 14;
+  private bgmTimer: ReturnType<typeof setInterval> | null = null;
+  private bgmStep = 0;
 
   public unlock(): void {
-    if (typeof window === 'undefined') return;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
+      const wxApi = (globalThis as unknown as { wx?: { createWebAudioContext?: () => AudioContext } }).wx;
+      if (wxApi && typeof wxApi.createWebAudioContext === 'function') {
+        this.ctx = wxApi.createWebAudioContext();
+      } else if (typeof window !== 'undefined') {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+      } else {
+        return;
+      }
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.volume;
       this.masterGain.connect(this.ctx.destination);
+
+      this.bgmGain = this.ctx.createGain();
+      this.bgmGain.gain.value = this.bgmEnabled ? 0.55 : 0;
+      this.bgmGain.connect(this.masterGain);
     }
     if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    this.startBgmLoop();
+  }
+
+  public setBgmEnabled(enabled: boolean): void {
+    this.bgmEnabled = enabled;
+    if (this.bgmGain && this.ctx) {
+      this.bgmGain.gain.setTargetAtTime(enabled ? 0.55 : 0, this.ctx.currentTime, 0.06);
+    }
+    if (enabled && this.ctx) {
+      this.startBgmLoop();
+    }
+  }
+
+  /**
+   * Warm, cheerful 108 BPM Japanese arcade-lounge procedural BGM loop:
+   * - 8-bar Cmaj7 -> Am7 -> Fmaj7 -> G6 -> Em7 -> Am7 -> Dm7 -> G9 Rhodes chord pad
+   * - Playful marimba pentatonic arpeggio + gentle bass pulse
+   * - Zero audio file bloat (0 KB) and tuned soft so metallic steel-ball SFX always shine clearly!
+   */
+  private startBgmLoop(): void {
+    if (this.bgmTimer !== null) return;
+    // 108 BPM eighth-note step (~277ms)
+    const stepMs = 278;
+    const chords: ReadonlyArray<{ bass: number; pad: number[]; arp: number[] }> = [
+      // Cmaj7
+      { bass: 130.81, pad: [261.63, 329.63, 392.0, 493.88], arp: [523.25, 659.25, 783.99, 987.77, 783.99, 659.25, 587.33, 659.25] },
+      // Am7
+      { bass: 110.0, pad: [220.0, 261.63, 329.63, 392.0], arp: [523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 523.25, 587.33] },
+      // Fmaj7
+      { bass: 174.61, pad: [261.63, 329.63, 349.23, 440.0], arp: [659.25, 698.46, 880.0, 1046.5, 880.0, 698.46, 659.25, 587.33] },
+      // G6
+      { bass: 196.0, pad: [246.94, 293.66, 329.63, 392.0], arp: [587.33, 659.25, 783.99, 987.77, 880.0, 783.99, 659.25, 587.33] },
+      // Em7
+      { bass: 164.81, pad: [246.94, 293.66, 329.63, 392.0], arp: [659.25, 783.99, 987.77, 1174.66, 987.77, 783.99, 659.25, 587.33] },
+      // Am7
+      { bass: 110.0, pad: [220.0, 261.63, 329.63, 392.0], arp: [523.25, 659.25, 880.0, 783.99, 659.25, 587.33, 523.25, 440.0] },
+      // Dm7
+      { bass: 146.83, pad: [261.63, 293.66, 349.23, 440.0], arp: [587.33, 698.46, 880.0, 1046.5, 880.0, 698.46, 587.33, 659.25] },
+      // G9
+      { bass: 196.0, pad: [246.94, 293.66, 349.23, 440.0], arp: [587.33, 783.99, 880.0, 987.77, 880.0, 783.99, 659.25, 587.33] },
+    ];
+
+    this.bgmTimer = setInterval(() => {
+      if (this.muted || !this.bgmEnabled || !this.ctx || !this.bgmGain || this.ctx.state !== 'running') {
+        return;
+      }
+      const now = this.ctx.currentTime + 0.02;
+      const barIdx = Math.floor(this.bgmStep / 8) % chords.length;
+      const stepInBar = this.bgmStep % 8;
+      const chord = chords[barIdx];
+      this.bgmStep = (this.bgmStep + 1) % (chords.length * 8);
+
+      // 1. Warm Rhodes chord pad on beat 1 of each bar
+      if (stepInBar === 0) {
+        for (const freq of chord.pad) {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(0.024, now + 0.08);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
+          osc.connect(g);
+          g.connect(this.bgmGain);
+          osc.start(now);
+          osc.stop(now + 2.15);
+        }
+      }
+
+      // 2. Soft bouncy bass on beats 1 & 3 (steps 0 & 4)
+      if (stepInBar === 0 || stepInBar === 4) {
+        const bassOsc = this.ctx.createOscillator();
+        const bassGain = this.ctx.createGain();
+        bassOsc.type = 'triangle';
+        bassOsc.frequency.setValueAtTime(chord.bass, now);
+        bassGain.gain.setValueAtTime(0.0001, now);
+        bassGain.gain.linearRampToValueAtTime(stepInBar === 0 ? 0.065 : 0.045, now + 0.015);
+        bassGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+        bassOsc.connect(bassGain);
+        bassGain.connect(this.bgmGain);
+        bassOsc.start(now);
+        bassOsc.stop(now + 0.45);
+      }
+
+      // 3. Playful marimba pluck on rhythmic pattern (skipping step 3 for airy groove!)
+      if (stepInBar !== 3) {
+        const noteFreq = chord.arp[stepInBar];
+        const mOsc = this.ctx.createOscillator();
+        const mGain = this.ctx.createGain();
+        mOsc.type = 'sine';
+        mOsc.frequency.setValueAtTime(noteFreq, now);
+        const accent = stepInBar === 0 || stepInBar === 4 ? 0.052 : 0.036;
+        mGain.gain.setValueAtTime(0.0001, now);
+        mGain.gain.linearRampToValueAtTime(accent, now + 0.008);
+        mGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+        mOsc.connect(mGain);
+        mGain.connect(this.bgmGain);
+        mOsc.start(now);
+        mOsc.stop(now + 0.26);
+      }
+    }, stepMs);
+  }
+
+  public stopBgmLoop(): void {
+    if (this.bgmTimer !== null) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  public suspend(): void {
+    if (this.ctx && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+      void this.ctx.suspend();
+    }
+  }
+
+  public resume(): void {
+    if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
       void this.ctx.resume();
     }
   }
@@ -337,6 +473,21 @@ export class SoundEngine {
     [987.77, 1318.51].forEach((freq, i) => {
       const t = now + i * 0.07;
       this.playModalPing(t, freq, freq * 2, 0.18, 0.16);
+    });
+  }
+
+  public playCardAwarded(count = 1): void {
+    if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const notes =
+      count >= 4
+        ? [880, 1046.5, 1318.51, 1567.98, 2093.0, 2637.02]
+        : count >= 2
+          ? [1046.5, 1318.51, 1567.98, 2093.0, 2349.32]
+          : [1046.5, 1318.51, 1567.98, 2093.0];
+    notes.forEach((freq, i) => {
+      const t = now + i * 0.052;
+      this.playModalPing(t, freq, freq * 1.5, 0.2, 0.24);
     });
   }
 }

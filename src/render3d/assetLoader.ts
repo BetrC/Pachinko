@@ -34,33 +34,127 @@ function loadTexture(
   });
 }
 
+interface WxAssetApi {
+  loadSubpackage?: (opts: {
+    name: string;
+    success?: () => void;
+    fail?: (err: unknown) => void;
+  }) => void;
+  getFileSystemManager?: () => {
+    readFile: (opts: {
+      filePath: string;
+      success: (res: { data: ArrayBuffer }) => void;
+      fail: (err: unknown) => void;
+    }) => void;
+  };
+  createImage?: () => HTMLImageElement;
+}
+
+function loadWxGlb(loader: GLTFLoader, wxApi: WxAssetApi, filePath: string): Promise<GLTF> {
+  return new Promise((resolve, reject) => {
+    const fs = wxApi.getFileSystemManager?.();
+    if (!fs) {
+      reject(new Error('wx.getFileSystemManager is unavailable'));
+      return;
+    }
+    fs.readFile({
+      filePath,
+      success: (res) => {
+        loader.parse(res.data, '', resolve, reject);
+      },
+      fail: reject,
+    });
+  });
+}
+
+function loadWxTexture(
+  wxApi: WxAssetApi,
+  filePath: string,
+  options: { srgb: boolean; flipY?: boolean; channel?: number },
+): Promise<THREE.Texture> {
+  return new Promise((resolve, reject) => {
+    if (!wxApi.createImage) {
+      reject(new Error('wx.createImage is unavailable'));
+      return;
+    }
+    const img = wxApi.createImage();
+    img.onload = () => {
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = options.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      if (options.flipY !== undefined) tex.flipY = options.flipY;
+      if (options.channel !== undefined) tex.channel = options.channel;
+      tex.anisotropy = 4;
+      tex.needsUpdate = true;
+      resolve(tex);
+    };
+    img.onerror = (err) => reject(err);
+    img.src = filePath;
+  });
+}
+
 export function loadPachinkoAssets(): Promise<LoadedPachinkoAssets> {
   if (!cachedAssetsPromise) {
     const gltfLoader = new GLTFLoader();
-    const texLoader = new THREE.TextureLoader();
-    const assetUrl = (relPath: string) => `${import.meta.env.BASE_URL}${relPath}`;
+    const wxApi = (globalThis as unknown as { wx?: WxAssetApi }).wx;
 
-    cachedAssetsPromise = Promise.all([
-      gltfLoader.loadAsync(assetUrl('models/cabinet.glb')),
-      gltfLoader.loadAsync(assetUrl('models/pin_unit.glb')),
-      gltfLoader.loadAsync(assetUrl('models/plunger.glb')),
-      gltfLoader.loadAsync(assetUrl('models/button_unit.glb')),
-      gltfLoader.loadAsync(assetUrl('models/hands.glb')),
-      loadTexture(texLoader, assetUrl('textures/playfield_d2.jpg'), { srgb: true }),
-      loadTexture(texLoader, assetUrl('textures/cabinet_ao.png'), {
-        srgb: false,
-        flipY: false,
-        channel: 1,
-      }),
-    ]).then(([cabinet, pinUnit, plunger, buttonUnit, hands, playfieldArt, cabinetAo]) => ({
-      cabinet,
-      pinUnit,
-      plunger,
-      buttonUnit,
-      hands,
-      playfieldArt,
-      cabinetAo,
-    }));
+    if (wxApi && typeof wxApi.getFileSystemManager === 'function') {
+      const loadSubpkg = new Promise<void>((resolve, reject) => {
+        if (typeof wxApi.loadSubpackage === 'function') {
+          wxApi.loadSubpackage({ name: 'assets', success: () => resolve(), fail: reject });
+        } else {
+          resolve();
+        }
+      });
+
+      cachedAssetsPromise = loadSubpkg.then(() =>
+        Promise.all([
+          loadWxGlb(gltfLoader, wxApi, 'subpackages/assets/models/cabinet.glb.bin'),
+          loadWxGlb(gltfLoader, wxApi, 'subpackages/assets/models/pin_unit.glb.bin'),
+          loadWxGlb(gltfLoader, wxApi, 'subpackages/assets/models/plunger.glb.bin'),
+          loadWxGlb(gltfLoader, wxApi, 'subpackages/assets/models/button_unit.glb.bin'),
+          loadWxGlb(gltfLoader, wxApi, 'subpackages/assets/models/hands.glb.bin'),
+          loadWxTexture(wxApi, 'subpackages/assets/textures/playfield_d2.jpg', { srgb: true }),
+          loadWxTexture(wxApi, 'subpackages/assets/textures/cabinet_ao.png', {
+            srgb: false,
+            flipY: false,
+            channel: 1,
+          }),
+        ]).then(([cabinet, pinUnit, plunger, buttonUnit, hands, playfieldArt, cabinetAo]) => ({
+          cabinet,
+          pinUnit,
+          plunger,
+          buttonUnit,
+          hands,
+          playfieldArt,
+          cabinetAo,
+        })),
+      );
+    } else {
+      const texLoader = new THREE.TextureLoader();
+      const assetUrl = (relPath: string) => `${import.meta.env.BASE_URL}${relPath}`;
+
+      cachedAssetsPromise = Promise.all([
+        gltfLoader.loadAsync(assetUrl('models/cabinet.glb')),
+        gltfLoader.loadAsync(assetUrl('models/pin_unit.glb')),
+        gltfLoader.loadAsync(assetUrl('models/plunger.glb')),
+        gltfLoader.loadAsync(assetUrl('models/button_unit.glb')),
+        gltfLoader.loadAsync(assetUrl('models/hands.glb')),
+        loadTexture(texLoader, assetUrl('textures/playfield_d2.jpg'), { srgb: true }),
+        loadTexture(texLoader, assetUrl('textures/cabinet_ao.png'), {
+          srgb: false,
+          flipY: false,
+          channel: 1,
+        }),
+      ]).then(([cabinet, pinUnit, plunger, buttonUnit, hands, playfieldArt, cabinetAo]) => ({
+        cabinet,
+        pinUnit,
+        plunger,
+        buttonUnit,
+        hands,
+        playfieldArt,
+        cabinetAo,
+      }));
+    }
   }
   return cachedAssetsPromise;
 }

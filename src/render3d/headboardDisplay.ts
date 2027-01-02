@@ -6,8 +6,9 @@ export interface HeadboardDisplayData {
   inFunnelBalls: number;
   payoutTrayBalls: number;
   pendingPayout: number;
-  cashYen: number;
-  netProfitYen: number;
+  cards: number;
+  cardFlashActive?: boolean;
+  lastCardsAwarded?: number;
   combo: number;
   phase: RoundPhase;
   stagedBetBalls: number;
@@ -16,11 +17,11 @@ export interface HeadboardDisplayData {
 }
 
 const LADDER_STOPS = [
-  { label: '×2', color: '#ff922b' },
-  { label: '×4', color: '#ffc078' },
-  { label: '×6', color: '#ff6b6b' },
-  { label: '×8', color: '#4dabf7' },
-  { label: '×10', color: '#66d9e8' },
+  { label: '×1', color: '#ff922b' },
+  { label: '×2', color: '#ffc078' },
+  { label: '×3', color: '#ff6b6b' },
+  { label: '×5', color: '#4dabf7' },
+  { label: '×8', color: '#66d9e8' },
   { label: '×12 MAX', color: '#ffd43b' },
 ] as const;
 
@@ -60,7 +61,7 @@ export class HeadboardDisplay {
     const towerDz = 17.6;
     const tiltRad = Math.atan2(towerDy, towerDz);
     const faceH = Math.hypot(towerDy, towerDz);
-    const localDepth = -0.02;
+    const localDepth = -0.06;
     const wy = topApexY + 2.95 + localDepth * Math.cos(-tiltRad);
     const wz = 14.4 + localDepth * Math.sin(-tiltRad);
 
@@ -80,7 +81,8 @@ export class HeadboardDisplay {
       data.basketBalls,
       data.inFunnelBalls,
       rewardCount,
-      data.cashYen,
+      data.cards,
+      data.cardFlashActive ? 1 : 0,
       data.combo,
       data.phase,
       currentBet,
@@ -104,32 +106,29 @@ export class HeadboardDisplay {
     ctx.strokeRect(14, 14, w - 28, h - 28);
 
     // =========================================================================
-    // TOP MARQUEE CROWN (y = 26 .. 196): PACHINKO 01 Hardware Wordmark + Neon Bar
+    // TOP MARQUEE CROWN (y = 56 .. 216): shifted down cleanly below top cabinet overhang!
     // =========================================================================
-    const mg = ctx.createLinearGradient(0, 26, 0, 196);
+    const mg = ctx.createLinearGradient(0, 56, 0, 216);
     mg.addColorStop(0, '#1a1920');
     mg.addColorStop(1, '#0d0e12');
     ctx.fillStyle = mg;
-    ctx.fillRect(28, 28, w - 56, 166);
+    ctx.fillRect(28, 56, w - 56, 158);
 
     ctx.save();
     ctx.fillStyle = '#ff6b2b';
     ctx.shadowColor = '#ff6b2b';
     ctx.shadowBlur = 24;
     ctx.beginPath();
-    ctx.arc(642, 112, 22, 0, Math.PI * 2);
+    ctx.arc(700, 146, 20, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     ctx.save();
     ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#f5efe6';
-    ctx.font = '900 84px "Segoe UI", "Microsoft YaHei", sans-serif';
-    ctx.fillText('PACHINKO', 690, 114);
-    ctx.fillStyle = '#ff7b39';
-    ctx.font = '900 66px "Consolas", monospace';
-    ctx.fillText('01', 1200, 116);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff8ec';
+    ctx.font = '900 78px "Microsoft YaHei", "Segoe UI", sans-serif';
+    ctx.fillText('欢乐弹珠球', w * 0.5 + 18, 148);
     ctx.restore();
 
     const lineGrad = ctx.createLinearGradient(28, 0, w - 28, 0);
@@ -137,22 +136,22 @@ export class HeadboardDisplay {
     lineGrad.addColorStop(0.5, '#f472b6');
     lineGrad.addColorStop(1, '#fbbf24');
     ctx.fillStyle = lineGrad;
-    ctx.fillRect(28, 196, w - 56, 6);
+    ctx.fillRect(28, 214, w - 56, 6);
 
     // =========================================================================
-    // MIDDLE ROW (y = 232 .. 718): 3 Oversized High-Contrast Digital Score Cards
+    // MIDDLE ROW (y = 244 .. 714): 3 Oversized High-Contrast Digital Score Cards
     // =========================================================================
     this.drawTallModule(
       44,
-      238,
+      250,
       592,
-      470,
-      'rgba(255, 244, 226, 0.22)',
+      456,
+      data.cardFlashActive ? 'rgba(255, 212, 59, 0.92)' : 'rgba(255, 244, 226, 0.22)',
       '已有珠子',
       String(data.basketBalls),
       '#f7f3eb',
-      `现金 ¥${data.cashYen}`,
-      '#ffca52',
+      data.cardFlashActive ? `★ 弹珠卡 +${data.lastCardsAwarded || 1} (共${data.cards})` : `弹珠卡 ×${data.cards}`,
+      data.cardFlashActive ? '#ffe066' : '#ffca52',
     );
 
     const betFormatted = currentBet < 10 ? `0${currentBet}` : String(currentBet);
@@ -169,16 +168,18 @@ export class HeadboardDisplay {
           ? `下局预投 +${data.stagedBetBalls}`
           : data.phase === 'READY_TO_LAUNCH'
             ? '倍率已锁 · 可加注'
-            : currentBet > 0
-              ? '无限加注中'
-              : '落洞自动 +1';
+            : currentBet > 0 && currentBet < 5
+              ? `还差 ${5 - currentBet} 珠开打`
+              : currentBet >= 5
+                ? '可拍开始开打'
+                : '最低投 5 珠开打';
     this.drawTallModule(
       664,
-      226,
+      242,
       720,
-      494,
+      472,
       currentBet > 0 || data.inFunnelBalls > 0 ? 'rgba(255, 128, 52, 0.72)' : 'rgba(255, 244, 226, 0.30)',
-      '当前投珠 · 无限加注',
+      '当前投珠 · 最低5珠',
       betFormatted,
       betColor,
       betSub,
@@ -194,14 +195,16 @@ export class HeadboardDisplay {
           : '#51cf66'
         : '#e9eef5';
     const rightSub =
-      data.combo >= 1
-        ? `连中 ×${data.combo}`
-        : `盈亏 ${data.netProfitYen >= 0 ? '+' : '-'}¥${Math.abs(data.netProfitYen).toFixed(0)}`;
+      data.cardFlashActive
+        ? `获得 ${data.lastCardsAwarded || 1} 张弹珠卡!`
+        : data.combo >= 1
+          ? `连中 ×${data.combo}`
+          : '每25珠出1张弹珠卡';
     this.drawTallModule(
       1412,
-      238,
+      250,
       592,
-      470,
+      456,
       rewardCount > 0 ? 'rgba(81, 207, 102, 0.62)' : 'rgba(255, 244, 226, 0.22)',
       '出珠奖励',
       winText,
@@ -245,22 +248,22 @@ export class HeadboardDisplay {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    ctx.fillStyle = isHero ? '#f5efe6' : '#d8d0c4';
-    ctx.font = `800 ${isHero ? 50 : 48}px "Microsoft YaHei", "Segoe UI", sans-serif`;
-    ctx.fillText(title, x + w * 0.5, y + 72);
+    ctx.fillStyle = isHero ? '#f5efe6' : '#e2dbd0';
+    ctx.font = `900 ${isHero ? 48 : 46}px "Microsoft YaHei", "Segoe UI", sans-serif`;
+    ctx.fillText(title, x + w * 0.5, y + 74);
 
     const fontSize =
-      mainVal.length >= 4 ? (isHero ? 164 : 146) : isHero ? 216 : 196;
+      mainVal.length >= 4 ? (isHero ? 168 : 152) : isHero ? 222 : 204;
     ctx.font = `900 ${fontSize}px "Consolas", "Courier New", monospace`;
     ctx.shadowColor = mainColor;
     ctx.shadowBlur = isHero ? 32 : 24;
     ctx.fillStyle = mainColor;
-    ctx.fillText(mainVal, x + w * 0.5, y + h * 0.54);
+    ctx.fillText(mainVal, x + w * 0.5, y + h * 0.55);
     ctx.shadowBlur = 0;
 
     ctx.fillStyle = subColor;
-    ctx.font = '800 42px "Microsoft YaHei", "Consolas", sans-serif';
-    ctx.fillText(subBadge, x + w * 0.5, y + h - 54);
+    ctx.font = '900 42px "Microsoft YaHei", "Consolas", sans-serif';
+    ctx.fillText(subBadge, x + w * 0.5, y + h - 48);
 
     ctx.restore();
   }

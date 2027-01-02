@@ -16,7 +16,8 @@ interface HandRig {
 type LeftAction =
   | { kind: 'idle' }
   | { kind: 'feed'; t: number; duration: number; fastChain: boolean }
-  | { kind: 'collect'; t: number; duration: number };
+  | { kind: 'collect'; t: number; duration: number }
+  | { kind: 'pickupCard'; t: number; duration: number };
 
 type RightAction =
   | { kind: 'idle' }
@@ -60,19 +61,20 @@ export class HandsController {
   private readonly ceramicMat: THREE.MeshPhysicalMaterial;
 
   // Spatial anchors in V3 40cm board-space (aligned 1:1 with BasketAndTray & PlayfieldMesh!)
-  private readonly desktopLeftIdlePos = new THREE.Vector3(-19.2, -46.8, 3.2);
-  private readonly portraitLeftIdlePos = new THREE.Vector3(-17.8, -46.2, 3.2);
-  private readonly leftIdlePos = new THREE.Vector3(-19.2, -46.8, 3.2);
+  private readonly desktopLeftIdlePos = new THREE.Vector3(-19.2, -48.6, 3.2);
+  private readonly portraitLeftIdlePos = new THREE.Vector3(-17.8, -48.0, 3.2);
+  private readonly leftIdlePos = new THREE.Vector3(-19.2, -48.6, 3.2);
   private readonly leftBasketPickPos = new THREE.Vector3(-15.0, -35.8, 4.1);
   private readonly leftFeederDropPos = new THREE.Vector3(-6.8, -35.2, 5.9);
-  private readonly leftTrayScoopPos = new THREE.Vector3(-0.6, -42.8, 1.45);
+  private readonly leftTrayScoopPos = new THREE.Vector3(-0.6, -44.8, 1.45);
   private readonly leftBasketPourPos = new THREE.Vector3(-14.8, -35.8, 6.2);
+  private readonly leftCardGrabPos = new THREE.Vector3(-4.2, -16.0, 12.8);
 
-  private readonly desktopRightIdlePos = new THREE.Vector3(20.4, -48.2, 2.6);
-  private readonly portraitRightIdlePos = new THREE.Vector3(19.0, -47.4, 2.6);
-  private readonly rightIdlePos = new THREE.Vector3(20.4, -48.2, 2.6);
-  private readonly rightStartHoverPos = new THREE.Vector3(13.8, -35.5, 6.2);
-  private readonly rightStartPressPos = new THREE.Vector3(13.8, -35.5, 5.0);
+  private readonly desktopRightIdlePos = new THREE.Vector3(20.4, -49.8, 2.8);
+  private readonly portraitRightIdlePos = new THREE.Vector3(19.2, -49.2, 2.8);
+  private readonly rightIdlePos = new THREE.Vector3(20.4, -49.8, 2.8);
+  private readonly rightStartHoverPos = new THREE.Vector3(15.65, -36.4, 6.2);
+  private readonly rightStartPressPos = new THREE.Vector3(15.65, -36.4, 5.0);
   private readonly plungerRestKnobPos: THREE.Vector3;
 
   private leftAction: LeftAction = { kind: 'idle' };
@@ -85,9 +87,9 @@ export class HandsController {
 
   constructor(layout: BoardLayout, assets: LoadedPachinkoAssets) {
     this.plungerRestKnobPos = new THREE.Vector3(
-      layout.launchLaneCenterX + 1.85,
-      layout.plungerRestY - 18.2,
-      1.65,
+      layout.launchLaneCenterX + 2.55,
+      layout.plungerRestY - 21.4,
+      2.85,
     );
 
     const handsScene = assets.hands.scene.clone(true);
@@ -226,6 +228,14 @@ export class HandsController {
     };
   }
 
+  public triggerPickupCard(): void {
+    this.leftAction = {
+      kind: 'pickupCard',
+      t: 0,
+      duration: 1.55,
+    };
+  }
+
   public triggerPressStart(): void {
     this.rightAction = {
       kind: 'pressStart',
@@ -323,6 +333,36 @@ export class HandsController {
         this.tmpTargetRot.set(-0.34 * (1 - u), 0.55 * (1 - u), -0.18);
         fingersAngle = 0.85 * (1 - u) + 0.25 * u;
       }
+    } else if (this.leftAction.kind === 'pickupCard') {
+      this.leftAction.t += dt / this.leftAction.duration;
+      const p = this.leftAction.t;
+      if (p >= 1) {
+        this.leftAction = { kind: 'idle' };
+      } else if (p < 0.45) {
+        // Wait briefly while card slides out, then reach up to pinch the hovering 弹珠卡
+        const u = smoothstep(Math.max(0, (p - 0.14) / 0.31));
+        this.tmpCtrl.copy(this.leftIdlePos).lerp(this.leftCardGrabPos, 0.5).add(new THREE.Vector3(-3.0, 2.0, 4.5));
+        quadBezier(this.tmpTargetPos, this.leftIdlePos, this.tmpCtrl, this.leftCardGrabPos, u);
+        this.tmpTargetRot.set(-0.32, 0.22, -0.35);
+        thumbAngle = 0.15 + u * 0.35;
+        indexAngle = 0.12 + u * 0.45;
+        fingersAngle = 0.35 + u * 0.45;
+      } else if (p < 0.65) {
+        // Hold pinched card briefly
+        this.tmpTargetPos.copy(this.leftCardGrabPos);
+        this.tmpTargetRot.set(-0.32, 0.22, -0.35);
+        thumbAngle = 0.52;
+        indexAngle = 0.58;
+        fingersAngle = 0.82;
+      } else {
+        // Sweep card smoothly down to player's pocket!
+        const u = smoothstep((p - 0.65) / 0.35);
+        this.tmpTargetPos.copy(this.leftCardGrabPos).lerp(this.leftIdlePos, u);
+        this.tmpTargetRot.set(-0.32 * (1 - u) - 0.18 * u, 0.22 * (1 - u) + 0.16 * u, -0.35 * (1 - u) - 0.26 * u);
+        thumbAngle = 0.52 * (1 - u) + 0.22 * u;
+        indexAngle = 0.58 * (1 - u) + 0.38 * u;
+        fingersAngle = 0.82 * (1 - u) + 0.56 * u;
+      }
     }
 
     if (this.leftAction.kind === 'idle') {
@@ -390,13 +430,13 @@ export class HandsController {
 
     if (this.rightAction.kind === 'idle') {
       if (isPulling || isReadyToLaunch) {
-        // Dynamically grip & track the knurled chrome spring plunger knob!
+        // Dynamically grip & track the knurled chrome spring plunger knob (rest right on plunger when ready!)
         const pullBackCm = pullRatio * 5.2;
-        const gripTightness = isPulling ? 1.0 : 0.45;
+        const gripTightness = isPulling ? 1.0 : 0.78;
         this.tmpTargetPos.set(
-          this.plungerRestKnobPos.x + (1 - gripTightness) * 1.4,
-          this.plungerRestKnobPos.y - pullBackCm - (1 - gripTightness) * 1.8,
-          this.plungerRestKnobPos.z + (1 - gripTightness) * 0.6,
+          this.plungerRestKnobPos.x + (1 - gripTightness) * 0.9,
+          this.plungerRestKnobPos.y - pullBackCm - (1 - gripTightness) * 1.0,
+          this.plungerRestKnobPos.z + (1 - gripTightness) * 0.45,
         );
         this.tmpTargetRot.set(0.14, -0.34, 0.44 + pullRatio * 0.08);
         thumbAngle = 0.34 * gripTightness + 0.12;

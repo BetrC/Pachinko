@@ -5,13 +5,31 @@ import { RoundRules } from '../core/roundRules';
 import type { LaneTier, MachineSnapshot } from '../core/types';
 import { initPhysicsRuntime, PachinkoPhysicsWorld } from '../physics/world';
 import { loadPachinkoAssets } from '../render3d/assetLoader';
-import { SceneManager, type CameraMode } from '../render3d/sceneManager';
+import { SceneManager, type CameraMode, type SceneManagerOptions } from '../render3d/sceneManager';
 
 type SnapshotListener = (snapshot: MachineSnapshot) => void;
+type ToastListener = (message: string) => void;
+
+const STORAGE_KEY = 'happy_pachinko_player_v1';
+
+interface WxRuntimeApi {
+  getStorageSync?: (key: string) => unknown;
+  setStorageSync?: (key: string, value: unknown) => void;
+  vibrateShort?: (opts: { type?: 'heavy' | 'medium' | 'light' }) => void;
+  setUserCloudStorage?: (opts: {
+    KVDataList: Array<{ key: string; value: string }>;
+  }) => void;
+}
+
+function getWxApi(): WxRuntimeApi | undefined {
+  return (globalThis as unknown as { wx?: WxRuntimeApi }).wx;
+}
 
 export class SimulatorEngine {
   private readonly container: HTMLElement;
   private readonly onSnapshot: SnapshotListener;
+  private readonly onToast?: ToastListener;
+  private readonly sceneOptions?: SceneManagerOptions;
   private readonly rules = new RoundRules();
   private readonly audio = new SoundEngine();
 
@@ -22,6 +40,7 @@ export class SimulatorEngine {
   private lastTimeMs = 0;
   private elapsedSec = 0;
   private disposed = false;
+  private paused = false;
 
   // Settings
   private material: BallMaterialKind = 'steel';
@@ -31,6 +50,8 @@ export class SimulatorEngine {
   private dramaticSlowMo = true;
   private autoContinue = false;
   private muted = false;
+  private bgmEnabled = true;
+  private vibrationEnabled = true;
   private volume = 0.72;
 
   // Interactive plunger & hold-to-feed state
@@ -43,7 +64,8 @@ export class SimulatorEngine {
   private dragStartY = 0;
   private isHoldFeeding = false;
   private holdFeedAccum = 0;
-  private lastBetCount = 1;
+  private holdFeedBatchSize = 1;
+  private lastBetCount: number = MACHINE_CONFIG.minBet;
 
   // Marquee spin animation state
   private betSpinTimer = 0;
@@ -62,6 +84,8 @@ export class SimulatorEngine {
   private payoutWaveTotal = 0;
   private payoutRemainingTime = 0;
   private payoutTierActive: LaneTier = 'gold';
+  private cardFlashTimer = 0;
+  private lastCardsAwarded = 0;
   private autoContinueTimer = 0;
 
   // UI push throttle
@@ -75,64 +99,191 @@ export class SimulatorEngine {
   private readonly handleKeyDownBound: (e: KeyboardEvent) => void;
   private readonly handleKeyUpBound: (e: KeyboardEvent) => void;
 
-  constructor(container: HTMLElement, onSnapshot: SnapshotListener) {
+  constructor(
+    container: HTMLElement,
+    onSnapshot: SnapshotListener,
+    sceneOptions?: SceneManagerOptions,
+    onToast?: ToastListener,
+  ) {
     this.container = container;
     this.onSnapshot = onSnapshot;
+    this.sceneOptions = sceneOptions;
+    this.onToast = onToast;
 
     this.handlePointerDownBound = (e) => this.onPointerDown(e);
     this.handlePointerMoveBound = (e) => this.onPointerMove(e);
     this.handlePointerUpBound = () => this.onPointerUp();
     this.handleKeyDownBound = (e) => this.onKeyDown(e);
     this.handleKeyUpBound = (e) => this.onKeyUp(e);
+
+    this.loadPersistedPlayer();
   }
 
-  public async start(): Promise<void> {
-    const [, assets] = await Promise.all([initPhysicsRuntime(), loadPachinkoAssets()]);
+  private loadPersistedPlayer(): void {
+    try {
+      const wxApi = getWxApi();
+      const raw =
+        wxApi && typeof wxApi.getStorageSync === 'function'
+          ? wxApi.getStorageSync(STORAGE_KEY)
+          : typeof localStorage !== 'undefined'
+            ? localStorage.getItem(STORAGE_KEY)
+            : null;
+      if (raw) {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (parsed && typeof parsed === 'object') {
+          this.rules.importPersistedState(parsed);
+        }
+      }
+      this.material = this.rules.equippedSkins.ball === 'ceramic' ? 'ceramic' : 'steel';
+    } catch {
+      // ignore corrupted storage
+    }
+  }
+
+  private persistPlayer(): void {
+    try {
+      const data = this.rules.exportPersistedState();
+      const wxApi = getWxApi();
+      if (wxApi && typeof wxApi.setStorageSync === 'function') {
+        wxApi.setStorageSync(STORAGE_KEY, data);
+      } else if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      }
+    } catch {
+      // ignore quota errors
+    }
+  }
+
+  private reportScoreToWeChatCloud(): void {
+    try {
+      const wxApi = getWxApi();
+      if (wxApi && typeof wxApi.setUserCloudStorage === 'function') {
+        wxApi.setUserCloudStorage({
+          KVDataList: [
+            { key: 'dailyScore', value: String(this.rules.dailyScore) },
+            { key: 'totalScore', value: String(this.rules.totalScore) },
+            { key: 'cards', value: String(this.rules.cards) },
+          ],
+        });
+      }
+    } catch {
+      // ignore outside WeChat
+    }
+  }
+
+  public async start(onProgress?: (progress: number, label: string) => void): Promise<void> {
+    onProgress?.(0.15, '正在初始化物理引擎...');
+    let physDone = false;
+    let assetsDone = false;
+    const reportProgress = () => {
+      if (physDone && assetsDone) onProgress?.(0.88, '正在组装 3D 机台...');
+      else if (physDone) onProgress?.(0.55, '正在加载 3D 机台资源...');
+      else if (assetsDone) onProgress?.(0.65, '正在加载物理引擎...');
+    };
+    const [, assets] = await Promise.all([
+      initPhysicsRuntime().then(() => {
+        physDone = true;
+        reportProgress();
+      }),
+      loadPachinkoAssets().then((a) => {
+        assetsDone = true;
+        reportProgress();
+        return a;
+      }),
+    ]);
     if (this.disposed) return;
 
     this.physics = new PachinkoPhysicsWorld(BOARD_LAYOUT);
     this.physics.setMaterial(this.material);
     this.physics.setTiltDeg(this.tiltDeg);
 
-    this.scene = new SceneManager(this.container, BOARD_LAYOUT, assets);
+    this.scene = new SceneManager(this.container, BOARD_LAYOUT, assets, this.sceneOptions);
+    onProgress?.(1.0, '加载完成');
     this.scene.setBallMaterial(this.material);
+    this.scene.applyEquippedSkins(this.rules.equippedSkins);
     this.scene.setGlassOpacity(this.glassOpacity);
     this.scene.setTiltDeg(this.tiltDeg);
     this.scene.basketAndTray.setBasketBallCount(this.rules.basketBalls);
     this.scene.basketAndTray.setPayoutTrayBallCount(this.rules.payoutTrayBalls);
+    this.scene.basketAndTray.setLobbyMode(this.scene.isLobbyMode());
     this.scene.basketAndTray.setState(
       this.rules.phase,
       this.rules.stagedBetBalls,
       this.rules.inFunnelBalls,
+      this.rules.activeBet,
     );
     this.scene.basketAndTray.setFunnelBallEnteredHandler(() => this.onFunnelBallEntered());
 
-    const dom = this.scene.renderer.domElement;
-    dom.addEventListener('pointerdown', this.handlePointerDownBound);
-    window.addEventListener('pointermove', this.handlePointerMoveBound);
-    window.addEventListener('pointerup', this.handlePointerUpBound);
-    window.addEventListener('pointercancel', this.handlePointerUpBound);
-    window.addEventListener('keydown', this.handleKeyDownBound);
-    window.addEventListener('keyup', this.handleKeyUpBound);
+    if (!this.sceneOptions?.isWeChatMiniGame) {
+      const dom = this.scene.renderer.domElement;
+      dom.addEventListener('pointerdown', this.handlePointerDownBound);
+      window.addEventListener('pointermove', this.handlePointerMoveBound);
+      window.addEventListener('pointerup', this.handlePointerUpBound);
+      window.addEventListener('pointercancel', this.handlePointerUpBound);
+      window.addEventListener('keydown', this.handleKeyDownBound);
+      window.addEventListener('keyup', this.handleKeyUpBound);
+    }
 
+    this.persistPlayer();
+    this.reportScoreToWeChatCloud();
     this.emitSnapshot();
     this.lastTimeMs = performance.now();
     this.rafId = requestAnimationFrame((t) => this.loop(t));
   }
 
+  private settleAndCollectPendingRewards(): void {
+    if (this.rules.pendingPayoutBalls > 0) {
+      this.rules.dispenseAllPayoutBalls();
+      this.payoutDelayTimer = 0;
+      this.payoutAccum = 0;
+      this.payoutWaveTotal = 0;
+      this.payoutRemainingTime = 0;
+    }
+    if (this.rules.payoutTrayBalls > 0) {
+      this.rules.collectPayoutTrayBalls();
+    }
+    this.scene?.basketAndTray.setPayoutTrayBallCount(0);
+    this.scene?.basketAndTray.setBasketBallCount(this.rules.basketBalls);
+    this.persistPlayer();
+    this.reportScoreToWeChatCloud();
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) {
+      this.audio.suspend();
+      this.settleAndCollectPendingRewards();
+      this.emitSnapshot();
+    } else {
+      this.audio.resume();
+      this.lastTimeMs = performance.now();
+    }
+  }
+
   private loop(nowMs: number): void {
     if (this.disposed || !this.physics || !this.scene) return;
+    if (this.paused) {
+      this.rafId = requestAnimationFrame((t) => this.loop(t));
+      return;
+    }
 
     const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastTimeMs) / 1000));
     this.lastTimeMs = nowMs;
     this.elapsedSec += rawDt;
 
-    // 1. Hold-to-feed continuous unlimited ball feeding!
+    // 1. Hold-to-feed continuous ball feeding (supports both +1 and +5!)
     if (this.isHoldFeeding) {
       this.holdFeedAccum += rawDt;
-      if (this.holdFeedAccum >= 0.115) {
+      const holdInterval = this.holdFeedBatchSize >= 5 ? 0.24 : 0.115;
+      if (this.holdFeedAccum >= holdInterval) {
         this.holdFeedAccum = 0;
-        if (!this.feedOneBall()) {
+        const fed =
+          this.holdFeedBatchSize > 1
+            ? this.feedBatchBalls(this.holdFeedBatchSize)
+            : this.feedOneBall()
+              ? 1
+              : 0;
+        if (fed <= 0) {
           this.isHoldFeeding = false;
         }
       }
@@ -226,7 +377,10 @@ export class SimulatorEngine {
       }
     }
 
-    // 5. Win highlight timer & optional Auto-continue pacing
+    // 5. Win highlight timer, card flash & optional Auto-continue pacing
+    if (this.cardFlashTimer > 0) {
+      this.cardFlashTimer = Math.max(0, this.cardFlashTimer - rawDt);
+    }
     if (this.winFlashTimer > 0) {
       this.winFlashTimer = Math.max(0, this.winFlashTimer - rawDt);
       if (this.winFlashTimer === 0 && this.rules.phase !== 'PAYOUT_WIN') {
@@ -247,8 +401,8 @@ export class SimulatorEngine {
         if (this.rules.payoutTrayBalls > 0) {
           this.collectPayoutTray();
         }
-        const repeatCount = Math.min(this.lastBetCount, this.rules.basketBalls);
-        if (repeatCount >= 1) {
+        const repeatCount = Math.min(Math.max(MACHINE_CONFIG.minBet, this.lastBetCount), this.rules.basketBalls);
+        if (repeatCount >= MACHINE_CONFIG.minBet) {
           this.feedBatchBalls(repeatCount);
           this.confirmStartRound();
         }
@@ -320,16 +474,28 @@ export class SimulatorEngine {
             outcome.comboAfter,
           );
           const subtitle =
-            outcome.comboAfter >= 2
-              ? `×${outcome.multiplier} · ${outcome.comboAfter}连中出珠!`
-              : `×${outcome.multiplier} 奖励落盘`;
+            outcome.cardsAwarded > 0
+              ? `×${outcome.multiplier} · ★ 弹珠卡 +${outcome.cardsAwarded}!`
+              : outcome.comboAfter >= 2
+                ? `×${outcome.multiplier} · ${outcome.comboAfter}连中出珠!`
+                : `×${outcome.multiplier} 奖励落盘`;
           this.scene.basketAndTray.beginPayoutTicker(subtitle, outcome.tier);
           this.audio.playWinFanfare(outcome.tier, outcome.comboAfter);
+          if (outcome.cardsAwarded > 0) {
+            this.cardFlashTimer = 3.2;
+            this.lastCardsAwarded = outcome.cardsAwarded;
+            this.scene.playfield.cardDispenser.triggerCardEject(outcome.cardsAwarded);
+            this.scene.hands.triggerPickupCard();
+            this.audio.playCardAwarded(outcome.cardsAwarded);
+          }
           this.audio.playPayoutGateOpen();
           this.vibrate([18, 36, 26]);
+          this.persistPlayer();
+          this.reportScoreToWeChatCloud();
         } else {
           this.winningSlotIndex = -1;
           this.audio.playMiss();
+          this.persistPlayer();
         }
         this.uiDirty = true;
       }
@@ -374,8 +540,9 @@ export class SimulatorEngine {
         inFunnelBalls: this.rules.inFunnelBalls,
         payoutTrayBalls: this.rules.payoutTrayBalls,
         pendingPayout: this.rules.pendingPayoutBalls,
-        cashYen: this.rules.cashYen,
-        netProfitYen: this.rules.getNetProfitYen(),
+        cards: this.rules.cards,
+        cardFlashActive: this.cardFlashTimer > 0,
+        lastCardsAwarded: this.lastCardsAwarded,
         combo: this.rules.stats.currentCombo,
         phase: this.rules.phase,
         stagedBetBalls: this.rules.stagedBetBalls,
@@ -422,9 +589,11 @@ export class SimulatorEngine {
       this.rules.phase,
       this.rules.stagedBetBalls,
       this.rules.inFunnelBalls,
+      this.rules.activeBet,
     );
     this.scene.basketAndTray.setBasketBallCount(this.rules.basketBalls);
     this.scene.basketAndTray.setPayoutTrayBallCount(this.rules.payoutTrayBalls);
+    this.scene.basketAndTray.setLobbyMode(this.scene.isLobbyMode());
 
     // Update animated first-person hands!
     this.scene.hands.update(
@@ -461,6 +630,12 @@ export class SimulatorEngine {
   }
 
   private vibrate(pattern: number | number[]): void {
+    if (!this.vibrationEnabled) return;
+    const wxApi = getWxApi();
+    if (wxApi && typeof wxApi.vibrateShort === 'function') {
+      wxApi.vibrateShort({ type: Array.isArray(pattern) ? 'medium' : 'light' });
+      return;
+    }
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(pattern);
     }
@@ -562,9 +737,11 @@ export class SimulatorEngine {
     this.audio.unlock();
     this.semiAutoCollectIfNeeded();
 
-    // Convenience: if player presses START with 0 staged & 0 in-funnel balls, auto-feed 1 ball first
-    if (this.rules.stagedBetBalls === 0 && this.rules.inFunnelBalls === 0 && this.rules.canFeedBall()) {
-      this.rules.feedOneBall();
+    const currentQueued = this.rules.stagedBetBalls + this.rules.inFunnelBalls;
+    if (currentQueued < MACHINE_CONFIG.minBet) {
+      const need = MACHINE_CONFIG.minBet - currentQueued;
+      this.onToast?.(`请先投满至少 ${MACHINE_CONFIG.minBet} 颗弹珠（还差 ${need} 颗）`);
+      return;
     }
     if (!this.rules.canConfirmStart()) return;
 
@@ -572,7 +749,7 @@ export class SimulatorEngine {
     const betCount = this.rules.stagedBetBalls + this.rules.inFunnelBalls;
     if (!this.rules.confirmStartRound()) return;
 
-    this.lastBetCount = betCount;
+    this.lastBetCount = Math.max(MACHINE_CONFIG.minBet, betCount);
     this.betSpinTimer = 0;
     this.spinStepAccum = 0;
     this.spinHighlightIndex = 0;
@@ -583,7 +760,53 @@ export class SimulatorEngine {
     this.scene?.hands.triggerPressStart();
     this.scene?.basketAndTray.triggerStartButtonPress();
     this.audio.playMarqueeStep(0);
+    this.persistPlayer();
+    this.reportScoreToWeChatCloud();
     this.emitSnapshot();
+  }
+
+  public repeatLastBet(): void {
+    const needed = Math.max(MACHINE_CONFIG.minBet, this.lastBetCount);
+    this.feedBatchBalls(needed);
+  }
+
+  public claimDailyFreeBalls(): number {
+    this.audio.unlock();
+    const gained = this.rules.claimDailyFreeBalls();
+    if (gained > 0) {
+      this.audio.playCoinPackBuy();
+      this.scene?.basketAndTray.setBasketBallCount(this.rules.basketBalls);
+      this.persistPlayer();
+      this.emitSnapshot();
+    }
+    return gained;
+  }
+
+  public exchangeCardForBalls(count = 1): number {
+    this.audio.unlock();
+    const gained = this.rules.exchangeCardForBalls(count);
+    if (gained > 0) {
+      this.audio.playCoinPackBuy();
+      this.scene?.basketAndTray.setBasketBallCount(this.rules.basketBalls);
+      this.persistPlayer();
+      this.emitSnapshot();
+    }
+    return gained;
+  }
+
+  public buyOrEquipSkin(skinId: string): boolean {
+    this.audio.unlock();
+    if (!this.rules.buyOrEquipSkin(skinId)) return false;
+    const mat: BallMaterialKind = this.rules.equippedSkins.ball === 'ceramic' ? 'ceramic' : 'steel';
+    this.material = mat;
+    this.physics?.setMaterial(mat);
+    this.audio.setMaterial(mat);
+    this.scene?.applyEquippedSkins(this.rules.equippedSkins);
+    this.audio.playCoinPackBuy();
+    this.persistPlayer();
+    this.reportScoreToWeChatCloud();
+    this.emitSnapshot();
+    return true;
   }
 
   public collectPayoutTray(): void {
@@ -598,32 +821,9 @@ export class SimulatorEngine {
     this.scene?.basketAndTray.setPayoutTrayBallCount(0);
     this.scene?.basketAndTray.setBasketBallCount(this.rules.basketBalls);
     this.audio.playCollectScoop(collected);
+    this.persistPlayer();
+    this.reportScoreToWeChatCloud();
     this.emitSnapshot();
-  }
-
-  /**
-   * Dedicated Cheat Button: dispenses +25 steel balls straight out of the lower payout dispenser chute!
-   */
-  public triggerCheatPayout25(): void {
-    this.audio.unlock();
-    const added = this.rules.queueCheatPayoutBalls(MACHINE_CONFIG.cheatBallCount);
-    this.payoutTierActive = 'gold';
-    this.schedulePayoutPacing();
-    this.payoutDelayTimer = 0.08;
-    this.payoutAccum = 0;
-    this.payoutBurstIndex = 0;
-    this.audio.playPayoutGateOpen();
-    this.scene?.basketAndTray.beginPayoutTicker(`✨ 作弊补珠 +${added}`, 'gold');
-    this.emitSnapshot();
-  }
-
-  public buyBallPack(): void {
-    this.audio.unlock();
-    if (this.rules.buyBallPack()) {
-      this.audio.playCoinPackBuy();
-      this.scene?.basketAndTray.setBasketBallCount(this.rules.basketBalls);
-      this.emitSnapshot();
-    }
   }
 
   public startNewDaySession(): void {
@@ -641,11 +841,14 @@ export class SimulatorEngine {
     this.payoutAccum = 0;
     this.payoutWaveTotal = 0;
     this.payoutRemainingTime = 0;
+    this.cardFlashTimer = 0;
     this.scene?.setDramaticFocus(false);
     this.scene?.basketAndTray.flushAllFunnelBalls();
     this.scene?.basketAndTray.setBasketBallCount(this.rules.basketBalls);
     this.scene?.basketAndTray.setPayoutTrayBallCount(0);
     this.audio.playCoinPackBuy();
+    this.persistPlayer();
+    this.reportScoreToWeChatCloud();
     this.emitSnapshot();
   }
 
@@ -723,6 +926,18 @@ export class SimulatorEngine {
     this.emitSnapshot();
   }
 
+  public setBgmEnabled(enabled: boolean): void {
+    this.bgmEnabled = enabled;
+    this.audio.unlock();
+    this.audio.setBgmEnabled(enabled);
+    this.emitSnapshot();
+  }
+
+  public setVibrationEnabled(enabled: boolean): void {
+    this.vibrationEnabled = enabled;
+    this.emitSnapshot();
+  }
+
   public setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
     this.audio.setVolume(this.volume);
@@ -731,10 +946,23 @@ export class SimulatorEngine {
 
   // ---- Direct 3D Interaction & Keyboard Handling ----
 
-  private onPointerDown(e: PointerEvent): void {
+  public setLobbyMode(inLobby: boolean): void {
     this.audio.unlock();
-    if (!this.scene) return;
-    const hit = this.scene.hitTestInteractive(e.clientX, e.clientY);
+    this.isHoldFeeding = false;
+    this.isPulling = false;
+    this.pullRatio = 0;
+    if (inLobby) {
+      this.settleAndCollectPendingRewards();
+    }
+    this.scene?.setLobbyMode(inLobby);
+    this.scene?.basketAndTray.setLobbyMode(inLobby);
+    this.emitSnapshot();
+  }
+
+  public handleTouchStart(clientX: number, clientY: number): void {
+    this.audio.unlock();
+    if (!this.scene || this.scene.isLobbyMode()) return;
+    const hit = this.scene.hitTestInteractive(clientX, clientY);
     if (!hit) return;
 
     if (hit.kind === 'payoutTray') {
@@ -748,17 +976,22 @@ export class SimulatorEngine {
 
     if (hit.kind === 'feeder') {
       if (this.feedOneBall()) {
+        this.holdFeedBatchSize = 1;
         this.isHoldFeeding = true;
         this.holdFeedAccum = -0.18;
-      } else if (this.rules.basketBalls === 0 && this.rules.canBuyBallPack()) {
-        this.buyBallPack();
+      } else if (this.rules.canClaimDailyFreeBalls()) {
+        this.claimDailyFreeBalls();
       }
       return;
     }
 
     if (hit.kind === 'feed5') {
-      if (this.feedBatchBalls(5) === 0 && this.rules.basketBalls === 0 && this.rules.canBuyBallPack()) {
-        this.buyBallPack();
+      if (this.feedBatchBalls(5) > 0) {
+        this.holdFeedBatchSize = 5;
+        this.isHoldFeeding = true;
+        this.holdFeedAccum = -0.22;
+      } else if (this.rules.canClaimDailyFreeBalls()) {
+        this.claimDailyFreeBalls();
       }
       return;
     }
@@ -768,8 +1001,8 @@ export class SimulatorEngine {
         this.collectPayoutTray();
       } else if (this.rules.canFeedBall()) {
         this.feedOneBall();
-      } else if (this.rules.canBuyBallPack()) {
-        this.buyBallPack();
+      } else if (this.rules.canClaimDailyFreeBalls()) {
+        this.claimDailyFreeBalls();
       }
       return;
     }
@@ -781,15 +1014,18 @@ export class SimulatorEngine {
 
     if (hit.kind === 'plunger') {
       if (this.rules.phase === 'IDLE' || this.rules.phase === 'ROUND_MISS') {
-        if (this.rules.stagedBetBalls > 0) {
-          this.confirmStartRound();
+        const queued = this.rules.stagedBetBalls + this.rules.inFunnelBalls;
+        if (queued < MACHINE_CONFIG.minBet) {
+          this.onToast?.(`请先点击「+5 连投」投入至少 ${MACHINE_CONFIG.minBet} 颗弹珠`);
+        } else {
+          this.onToast?.('请先点击「开始 PLAY」锁定倍率后再拉杆发射');
         }
         return;
       }
       if (this.rules.phase === 'READY_TO_LAUNCH') {
         this.isPulling = true;
         this.isChargingByKeyOrButton = false;
-        this.dragStartY = e.clientY;
+        this.dragStartY = clientY;
         this.pullRatio = 0.08;
         this.lastSpringTickBucket = 0;
         this.weakShotReturned = false;
@@ -798,18 +1034,30 @@ export class SimulatorEngine {
     }
   }
 
-  private onPointerMove(e: PointerEvent): void {
+  public handleTouchMove(_clientX: number, clientY: number): void {
     if (!this.isPulling || this.isChargingByKeyOrButton) return;
-    const deltaY = Math.max(0, e.clientY - this.dragStartY);
+    const deltaY = Math.max(0, clientY - this.dragStartY);
     this.pullRatio = Math.max(0.05, Math.min(1, deltaY / 155));
     this.checkSpringTickSound();
     this.uiDirty = true;
   }
 
-  private onPointerUp(): void {
+  public handleTouchEnd(): void {
     this.isHoldFeeding = false;
     if (!this.isPulling || this.isChargingByKeyOrButton) return;
     this.commitPlungerRelease();
+  }
+
+  private onPointerDown(e: PointerEvent): void {
+    this.handleTouchStart(e.clientX, e.clientY);
+  }
+
+  private onPointerMove(e: PointerEvent): void {
+    this.handleTouchMove(e.clientX, e.clientY);
+  }
+
+  private onPointerUp(): void {
+    this.handleTouchEnd();
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -839,9 +1087,6 @@ export class SimulatorEngine {
       } else {
         this.collectPayoutTray();
       }
-    } else if (e.code === 'KeyC') {
-      e.preventDefault();
-      this.triggerCheatPayout25();
     } else if (e.key === '5') {
       this.feedBatchBalls(5);
     } else if (e.key === '1') {
@@ -885,8 +1130,8 @@ export class SimulatorEngine {
     this.emitSnapshot();
   }
 
-  private emitSnapshot(): void {
-    this.onSnapshot({
+  public getSnapshot(): MachineSnapshot {
+    return {
       phase: this.rules.phase,
       material: this.material,
       cameraMode: this.cameraMode,
@@ -895,13 +1140,20 @@ export class SimulatorEngine {
       dramaticSlowMo: this.dramaticSlowMo,
       autoContinue: this.autoContinue,
       muted: this.muted,
+      bgmEnabled: this.bgmEnabled,
+      vibrationEnabled: this.vibrationEnabled,
       volume: this.volume,
-      cashYen: this.rules.cashYen,
       basketBalls: this.rules.basketBalls,
       inFunnelBalls: this.rules.inFunnelBalls,
       payoutTrayBalls: this.rules.payoutTrayBalls,
       pendingPayoutBalls: this.rules.pendingPayoutBalls,
-      netProfitYen: this.rules.getNetProfitYen(),
+      cards: this.rules.cards,
+      dailyScore: this.rules.dailyScore,
+      totalScore: this.rules.totalScore,
+      dailyClaimsLeft: this.rules.getDailyClaimsLeft(),
+      canClaimDailyFree: this.rules.canClaimDailyFreeBalls(),
+      ownedSkins: [...this.rules.ownedSkins],
+      equippedSkins: { ...this.rules.equippedSkins },
       stagedBetBalls: this.rules.stagedBetBalls,
       activeBet: this.rules.activeBet,
       ladderLevel: this.rules.getLadderLevel(),
@@ -916,20 +1168,28 @@ export class SimulatorEngine {
         unlockedPrizeIds: [...this.rules.stats.unlockedPrizeIds],
         recentOutcomes: [...this.rules.stats.recentOutcomes],
       },
-    });
+    };
+  }
+
+  private emitSnapshot(): void {
+    this.onSnapshot(this.getSnapshot());
   }
 
   public dispose(): void {
     this.disposed = true;
+    this.audio.stopBgmLoop();
+    this.settleAndCollectPendingRewards();
     cancelAnimationFrame(this.rafId);
 
-    const dom = this.scene?.renderer.domElement;
-    dom?.removeEventListener('pointerdown', this.handlePointerDownBound);
-    window.removeEventListener('pointermove', this.handlePointerMoveBound);
-    window.removeEventListener('pointerup', this.handlePointerUpBound);
-    window.removeEventListener('pointercancel', this.handlePointerUpBound);
-    window.removeEventListener('keydown', this.handleKeyDownBound);
-    window.removeEventListener('keyup', this.handleKeyUpBound);
+    if (!this.sceneOptions?.isWeChatMiniGame) {
+      const dom = this.scene?.renderer.domElement;
+      dom?.removeEventListener('pointerdown', this.handlePointerDownBound);
+      window.removeEventListener('pointermove', this.handlePointerMoveBound);
+      window.removeEventListener('pointerup', this.handlePointerUpBound);
+      window.removeEventListener('pointercancel', this.handlePointerUpBound);
+      window.removeEventListener('keydown', this.handleKeyDownBound);
+      window.removeEventListener('keyup', this.handleKeyUpBound);
+    }
 
     this.physics?.dispose();
     this.scene?.dispose();

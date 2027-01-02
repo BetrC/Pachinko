@@ -78,7 +78,61 @@ let rapierInitPromise: Promise<void> | null = null;
 
 export function initPhysicsRuntime(): Promise<void> {
   if (!rapierInitPromise) {
-    rapierInitPromise = RAPIER.init();
+    const g = globalThis as unknown as {
+      WXWebAssembly?: {
+        instantiate: (
+          path: string,
+          imports?: WebAssembly.Imports,
+        ) => Promise<WebAssembly.WebAssemblyInstantiatedSource>;
+      };
+      wx?: {
+        loadSubpackage?: (opts: {
+          name: string;
+          success?: () => void;
+          fail?: (err: unknown) => void;
+        }) => void;
+      };
+      WebAssembly?: typeof WebAssembly;
+    };
+
+    if (g.WXWebAssembly && g.wx) {
+      rapierInitPromise = new Promise<void>((resolve, reject) => {
+        const initViaWxWasm = () => {
+          const wasmPath = 'subpackages/physics/rapier_wasm2d_bg.wasm.br';
+          const prevWA = g.WebAssembly;
+          const wxWasmAny = g.WXWebAssembly as unknown as Record<string, unknown>;
+          g.WebAssembly = {
+            ...(prevWA ?? {}),
+            Instance: wxWasmAny.Instance ?? class WxWasmInstance {},
+            Module: wxWasmAny.Module ?? class WxWasmModule {},
+            Memory: wxWasmAny.Memory ?? class WxWasmMemory {},
+            Table: wxWasmAny.Table ?? class WxWasmTable {},
+            instantiate: (_moduleOrBytes: unknown, imports?: WebAssembly.Imports) =>
+              g.WXWebAssembly!.instantiate(wasmPath, imports),
+            instantiateStreaming: undefined,
+          } as unknown as typeof WebAssembly;
+
+          Promise.resolve(
+            (RAPIER.init as unknown as (input?: unknown) => Promise<void>)(new Uint8Array([0])),
+          ).then(
+            () => resolve(),
+            (err) => reject(err),
+          );
+        };
+
+        if (typeof g.wx?.loadSubpackage === 'function') {
+          g.wx.loadSubpackage({
+            name: 'physics',
+            success: initViaWxWasm,
+            fail: reject,
+          });
+        } else {
+          initViaWxWasm();
+        }
+      });
+    } else {
+      rapierInitPromise = RAPIER.init();
+    }
   }
   return rapierInitPromise;
 }

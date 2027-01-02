@@ -2,11 +2,14 @@ import {
   FIXED_LANE_PAYOUT_RULE,
   MACHINE_CONFIG,
   PRIZE_MILESTONES,
+  SKIN_CATALOG,
 } from '../config/machineConfig';
 import { createRng, type Rng } from './rng';
 import type {
+  EquippedSkins,
   LaneLightState,
   LaneTier,
+  PersistedPlayerData,
   RoundOutcome,
   RoundPhase,
   SessionStats,
@@ -28,10 +31,32 @@ function classifyLaneTier(multiplier: number): LaneTier {
   return 'off';
 }
 
+function getTodayDateString(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const DEFAULT_OWNED_SKINS = [
+  'ball:steel',
+  'ball:ceramic',
+  'plunger:chrome',
+  'cabinet:classic',
+];
+
+function createDefaultEquippedSkins(): EquippedSkins {
+  return {
+    ball: 'steel',
+    plunger: 'chrome',
+    cabinet: 'classic',
+  };
+}
+
 export class RoundRules {
   private readonly rng: Rng;
   public phase: RoundPhase = 'IDLE';
-  public cashYen: number = MACHINE_CONFIG.startingCashYen;
+
   /** Player's own stock balls in the front-left amber basket */
   public basketBalls: number = 0;
   /** Balls currently tumbling inside the sloped rectangular feeder basin before dropping through the sensor hole */
@@ -40,18 +65,30 @@ export class RoundRules {
   public payoutTrayBalls: number = 0;
   /** Remaining balls queued to cascade out of the lower payout dispenser chute */
   public pendingPayoutBalls: number = 0;
-  /** Balls dropped into the center Feeder Module for the upcoming round (unlimited!) */
+  /** Balls dropped into the center Feeder Module for the upcoming round (min 5 to start) */
   public stagedBetBalls: number = 0;
   /** Locked-in bet count for the currently spinning/active round */
   public activeBet: number = 0;
+
+  /** Permanent currency: 弹珠卡 (awarded 1 when single-round payout >= 25 balls; 1 card = 20 balls or buys skins) */
+  public cards: number = 0;
+  /** Daily & all-time scores for WeChat friend leaderboard */
+  public dailyScore: number = 0;
+  public totalScore: number = 0;
+  public lastDailyDate: string = '';
+  public dailyClaimsUsed: number = 0;
+
+  public ownedSkins: string[] = [...DEFAULT_OWNED_SKINS];
+  public equippedSkins: EquippedSkins = createDefaultEquippedSkins();
+
   public lanes: LaneLightState[] = createEmptyLanes();
   public lastOutcome: RoundOutcome | null = null;
   public stats: SessionStats;
 
-  constructor(rng: Rng = createRng()) {
+  constructor(rng: Rng = createRng(), todayStr: string = getTodayDateString()) {
     this.rng = rng;
     this.stats = this.createInitialStats();
-    this.buyInitialPack();
+    this.checkAndGrantDailyLoginBalls(todayStr);
     // Show welcoming preview lit lanes on startup
     this.lanes = this.generateLanes();
   }
@@ -62,8 +99,7 @@ export class RoundRules {
       totalWins: 0,
       totalBetBalls: 0,
       totalWonBalls: 0,
-      packsBought: 0,
-      cashSpentYen: 0,
+      totalCardsEarned: 0,
       currentCombo: 0,
       bestCombo: 0,
       bestSinglePayout: 0,
@@ -73,23 +109,177 @@ export class RoundRules {
     };
   }
 
-  private buyInitialPack(): void {
-    this.buyBallPack();
+  /**
+   * Daily login check: on a new calendar day, resets dailyScore & dailyClaimsUsed.
+   * If the player currently has fewer than 200 balls, automatically grants today's 1 free +200 supply!
+   * Otherwise keeps today's 1 free supply available to claim if they drop below 200 later today.
+   */
+  public checkAndGrantDailyLoginBalls(todayStr: string = getTodayDateString()): number {
+    if (this.lastDailyDate === todayStr) {
+      return 0;
+    }
+    this.lastDailyDate = todayStr;
+    this.dailyScore = 0;
+    this.dailyClaimsUsed = 0;
+    if (this.getTotalOwnedBalls() < MACHINE_CONFIG.dailyFreeBalls) {
+      this.dailyClaimsUsed = 1;
+      this.basketBalls += MACHINE_CONFIG.dailyFreeBalls;
+      this.updateMilestones();
+      if (this.phase === 'SESSION_OVER') {
+        this.phase = 'IDLE';
+      }
+      return MACHINE_CONFIG.dailyFreeBalls;
+    }
+    return 0;
   }
 
-  public resetSession(): void {
+  public getDailyClaimsLeft(): number {
+    return Math.max(0, MACHINE_CONFIG.dailyExtraClaimLimit - this.dailyClaimsUsed);
+  }
+
+  public canClaimDailyFreeBalls(): boolean {
+    return (
+      this.getTotalOwnedBalls() < MACHINE_CONFIG.dailyFreeBalls &&
+      this.getDailyClaimsLeft() > 0
+    );
+  }
+
+  /**
+   * Free daily refill when stock drops below 200 balls (up to 3 extra claims per day).
+   */
+  public claimDailyFreeBalls(): number {
+    if (!this.canClaimDailyFreeBalls()) {
+      return 0;
+    }
+    this.dailyClaimsUsed += 1;
+    this.basketBalls += MACHINE_CONFIG.dailyFreeBalls;
+    this.updateMilestones();
+    if (this.phase === 'SESSION_OVER') {
+      this.phase = 'IDLE';
+    }
+    return MACHINE_CONFIG.dailyFreeBalls;
+  }
+
+  /**
+   * Exchanges permanent 弹珠卡 for balls (1 弹珠卡 = 20 balls).
+   */
+  public canExchangeCard(cardCount = 1): boolean {
+    const count = Math.max(1, Math.floor(cardCount));
+    return this.cards >= count;
+  }
+
+  public exchangeCardForBalls(cardCount = 1): number {
+    const count = Math.max(1, Math.floor(cardCount));
+    if (this.cards < count) return 0;
+    const gained = count * MACHINE_CONFIG.cardExchangeRate;
+    this.cards -= count;
+    this.basketBalls += gained;
+    this.updateMilestones();
+    if (this.phase === 'SESSION_OVER') {
+      this.phase = 'IDLE';
+    }
+    return gained;
+  }
+
+  /**
+   * Purchases (with 弹珠卡) or equips a skin from SKIN_CATALOG.
+   */
+  public buyOrEquipSkin(skinId: string): boolean {
+    const item = SKIN_CATALOG.find((s) => s.id === skinId);
+    if (!item) return false;
+
+    if (!this.ownedSkins.includes(item.id)) {
+      if (this.cards < item.priceCards) return false;
+      this.cards -= item.priceCards;
+      this.ownedSkins.push(item.id);
+    }
+
+    if (item.category === 'ball') {
+      this.equippedSkins = { ...this.equippedSkins, ball: item.key as EquippedSkins['ball'] };
+    } else if (item.category === 'plunger') {
+      this.equippedSkins = { ...this.equippedSkins, plunger: item.key as EquippedSkins['plunger'] };
+    } else if (item.category === 'cabinet') {
+      this.equippedSkins = { ...this.equippedSkins, cabinet: item.key as EquippedSkins['cabinet'] };
+    }
+    return true;
+  }
+
+  public exportPersistedState(): PersistedPlayerData {
+    return {
+      basketBalls: this.getTotalOwnedBalls(),
+      cards: this.cards,
+      dailyScore: this.dailyScore,
+      totalScore: this.totalScore,
+      lastDailyDate: this.lastDailyDate,
+      dailyClaimsUsed: this.dailyClaimsUsed,
+      ownedSkins: [...this.ownedSkins],
+      equippedSkins: { ...this.equippedSkins },
+      bestSinglePayout: this.stats.bestSinglePayout,
+      bestCombo: this.stats.bestCombo,
+      peakBasketBalls: this.stats.peakBasketBalls,
+    };
+  }
+
+  public importPersistedState(
+    data: Partial<PersistedPlayerData>,
+    todayStr: string = getTodayDateString(),
+  ): void {
+    if (typeof data.basketBalls === 'number' && Number.isFinite(data.basketBalls)) {
+      this.basketBalls = Math.max(0, Math.floor(data.basketBalls));
+    }
+    if (typeof data.cards === 'number' && Number.isFinite(data.cards)) {
+      this.cards = Math.max(0, Math.floor(data.cards));
+    }
+    if (typeof data.dailyScore === 'number' && Number.isFinite(data.dailyScore)) {
+      this.dailyScore = Math.max(0, Math.floor(data.dailyScore));
+    }
+    if (typeof data.totalScore === 'number' && Number.isFinite(data.totalScore)) {
+      this.totalScore = Math.max(0, Math.floor(data.totalScore));
+    }
+    if (typeof data.lastDailyDate === 'string') {
+      this.lastDailyDate = data.lastDailyDate;
+    }
+    if (typeof data.dailyClaimsUsed === 'number' && Number.isFinite(data.dailyClaimsUsed)) {
+      this.dailyClaimsUsed = Math.max(0, Math.floor(data.dailyClaimsUsed));
+    }
+    if (Array.isArray(data.ownedSkins)) {
+      const merged = new Set([...DEFAULT_OWNED_SKINS, ...data.ownedSkins]);
+      this.ownedSkins = Array.from(merged);
+    }
+    if (data.equippedSkins) {
+      this.equippedSkins = {
+        ...createDefaultEquippedSkins(),
+        ...data.equippedSkins,
+      };
+    }
+    if (typeof data.bestSinglePayout === 'number') {
+      this.stats.bestSinglePayout = Math.max(0, Math.floor(data.bestSinglePayout));
+    }
+    if (typeof data.bestCombo === 'number') {
+      this.stats.bestCombo = Math.max(0, Math.floor(data.bestCombo));
+    }
+    if (typeof data.peakBasketBalls === 'number') {
+      this.stats.peakBasketBalls = Math.max(0, Math.floor(data.peakBasketBalls));
+    }
+
+    this.checkAndGrantDailyLoginBalls(todayStr);
+    this.updateMilestones();
+  }
+
+  public resetSession(todayStr: string = getTodayDateString()): void {
     this.phase = 'IDLE';
-    this.cashYen = MACHINE_CONFIG.startingCashYen;
     this.basketBalls = 0;
     this.inFunnelBalls = 0;
     this.payoutTrayBalls = 0;
     this.pendingPayoutBalls = 0;
     this.stagedBetBalls = 0;
     this.activeBet = 0;
+    this.lastDailyDate = '';
+    this.dailyClaimsUsed = 0;
     this.lanes = this.generateLanes();
     this.lastOutcome = null;
     this.stats = this.createInitialStats();
-    this.buyInitialPack();
+    this.checkAndGrantDailyLoginBalls(todayStr);
   }
 
   public getTotalOwnedBalls(): number {
@@ -122,56 +312,10 @@ export class RoundRules {
     return -1;
   }
 
-  public getNetProfitYen(): number {
-    const totalValueYen = this.cashYen + this.getTotalOwnedBalls() * MACHINE_CONFIG.yenPerBall;
-    return Math.round((totalValueYen - MACHINE_CONFIG.startingCashYen) * 10) / 10;
-  }
-
-  public canBuyBallPack(): boolean {
-    return (
-      this.cashYen >= MACHINE_CONFIG.packPriceYen &&
-      (this.phase === 'IDLE' || this.phase === 'ROUND_MISS' || this.phase === 'SESSION_OVER')
-    );
-  }
-
-  public buyBallPack(): boolean {
-    if (this.cashYen < MACHINE_CONFIG.packPriceYen) {
-      return false;
-    }
-    this.cashYen -= MACHINE_CONFIG.packPriceYen;
-    this.basketBalls += MACHINE_CONFIG.packBallCount;
-    this.stats.packsBought += 1;
-    this.stats.cashSpentYen += MACHINE_CONFIG.packPriceYen;
-    this.updateMilestones();
-    if (this.phase === 'SESSION_OVER') {
-      this.phase = 'IDLE';
-    }
-    return true;
-  }
-
-  /**
-   * Cheat button: queues +25 free steel balls directly into the lower payout dispenser chute!
-   */
-  public queueCheatPayoutBalls(count: number = MACHINE_CONFIG.cheatBallCount): number {
-    const added = Math.max(1, Math.floor(count));
-    this.pendingPayoutBalls += added;
-    if (this.phase === 'SESSION_OVER') {
-      this.phase = 'IDLE';
-    }
-    this.updateMilestones();
-    return added;
-  }
-
   public canFeedBall(): boolean {
     return this.phase !== 'SESSION_OVER' && this.basketBalls >= 1;
   }
 
-  /**
-   * Drops one steel ball from the player's own left basket into the center Feeder Module (NO upper cap!).
-   * Allowed even after pressing START:
-   * - Before launch (`BET_SPINNING` / `READY_TO_LAUNCH`): adds directly to `activeBet` while keeping locked `lanes` unchanged!
-   * - During `BALL_IN_PLAY` / `PAYOUT_WIN` / `IDLE` / `ROUND_MISS`: adds to `stagedBetBalls` (pre-betting for the next round).
-   */
   public feedOneBall(): boolean {
     if (!this.canFeedBall()) return false;
     this.basketBalls -= 1;
@@ -179,10 +323,6 @@ export class RoundRules {
     return true;
   }
 
-  /**
-   * Drops up to `count` balls into the Feeder Module at once (e.g. +5 button).
-   * Returns actual number of balls dropped.
-   */
   public feedBatchBalls(count: number): number {
     let fed = 0;
     const target = Math.max(1, Math.floor(count));
@@ -193,10 +333,6 @@ export class RoundRules {
     return fed;
   }
 
-  /**
-   * Tosses up to `count` steel balls from the player's own left basket into the sloped feeder basin.
-   * Allowed at any active phase (except SESSION_OVER); each ball commits when dropping through the basin hole.
-   */
   public tossIntoFunnel(count: number): number {
     if (this.phase === 'SESSION_OVER') {
       return 0;
@@ -213,9 +349,6 @@ export class RoundRules {
     return available;
   }
 
-  /**
-   * Called at the exact moment a physical steel ball drops through the feeder basin hole.
-   */
   public commitOneFunnelBall(): boolean {
     if (this.inFunnelBalls <= 0) return false;
     this.inFunnelBalls -= 1;
@@ -237,9 +370,6 @@ export class RoundRules {
     }
   }
 
-  /**
-   * Immediately commits any still-rolling funnel balls into stagedBetBalls (e.g. if player hits START early).
-   */
   public flushFunnelToStaged(): number {
     if (this.inFunnelBalls <= 0) return 0;
     const flushed = this.inFunnelBalls;
@@ -248,9 +378,6 @@ export class RoundRules {
     return flushed;
   }
 
-  /**
-   * Returns all staged (unstarted) balls from the feeder back to the player's own basket.
-   */
   public refundStagedBalls(): number {
     const total = this.stagedBetBalls + this.inFunnelBalls;
     if (total <= 0) return 0;
@@ -260,6 +387,9 @@ export class RoundRules {
     return total;
   }
 
+  /**
+   * Minimum bet per round is 5 balls (`MACHINE_CONFIG.minBet`).
+   */
   public canConfirmStart(): boolean {
     return (
       (this.phase === 'IDLE' || this.phase === 'ROUND_MISS') &&
@@ -267,9 +397,6 @@ export class RoundRules {
     );
   }
 
-  /**
-   * Locks in all staged + in-funnel balls, rolls lit lanes & multipliers, enters BET_SPINNING.
-   */
   public confirmStartRound(): boolean {
     if (!this.canConfirmStart()) {
       return false;
@@ -300,6 +427,7 @@ export class RoundRules {
 
   /**
    * Resolves a ball landing in bottom slot 0..10.
+   * Awards 1 permanent 弹珠卡 whenever single-round payout >= 25 balls!
    */
   public resolveSlotLanding(slotIndex: number): RoundOutcome {
     if (this.phase !== 'BALL_IN_PLAY') {
@@ -312,11 +440,16 @@ export class RoundRules {
     const lane = this.lanes[slotIndex];
     const won = lane.lit && lane.multiplier > 0;
     const payout = won ? this.activeBet * lane.multiplier : 0;
+    const cardsAwarded = Math.floor(payout / MACHINE_CONFIG.cardRewardMinPayout);
 
     this.stats.totalRounds += 1;
     if (won) {
       this.stats.totalWins += 1;
       this.stats.totalWonBalls += payout;
+      this.stats.totalCardsEarned += cardsAwarded;
+      this.cards += cardsAwarded;
+      this.dailyScore += payout;
+      this.totalScore += payout;
       this.stats.currentCombo += 1;
       if (this.stats.currentCombo > this.stats.bestCombo) {
         this.stats.bestCombo = this.stats.currentCombo;
@@ -328,7 +461,7 @@ export class RoundRules {
       this.phase = 'PAYOUT_WIN';
     } else {
       this.stats.currentCombo = 0;
-      if (this.isBankrupt()) {
+      if (this.isOutOfBalls()) {
         this.phase = 'SESSION_OVER';
       } else if (this.stagedBetBalls + this.inFunnelBalls > 0) {
         this.phase = 'IDLE';
@@ -345,6 +478,7 @@ export class RoundRules {
       multiplier: lane.multiplier,
       tier: lane.tier,
       payout,
+      cardsAwarded,
       comboAfter: this.stats.currentCombo,
     };
 
@@ -354,10 +488,6 @@ export class RoundRules {
     return outcome;
   }
 
-  /**
-   * Dispenses up to `count` physical steel balls out of the lower payout chute into the separate lower payout tray.
-   * Does NOT add directly to basketBalls — player collects (or semi-auto collects) from payoutTrayBalls!
-   */
   public dispensePayoutBalls(count: number): number {
     if (this.pendingPayoutBalls <= 0) {
       return 0;
@@ -374,16 +504,10 @@ export class RoundRules {
     return dispensed;
   }
 
-  /**
-   * Dispenses one physical steel ball out of the lower payout chute into the separate lower payout tray.
-   */
   public dispenseOnePayoutBall(): boolean {
     return this.dispensePayoutBalls(1) === 1;
   }
 
-  /**
-   * Immediately settles all remaining pending payout balls into the lower payout tray.
-   */
   public dispenseAllPayoutBalls(): number {
     if (this.pendingPayoutBalls <= 0) {
       return 0;
@@ -391,9 +515,6 @@ export class RoundRules {
     return this.dispensePayoutBalls(this.pendingPayoutBalls);
   }
 
-  /**
-   * Scoops all reward balls resting in the lower protruding payout tray into the player's own left basket!
-   */
   public collectPayoutTrayBalls(): number {
     if (this.payoutTrayBalls <= 0) return 0;
     const collected = this.payoutTrayBalls;
@@ -406,10 +527,11 @@ export class RoundRules {
     return collected;
   }
 
-  public isBankrupt(): boolean {
+  public isOutOfBalls(): boolean {
     return (
-      this.getTotalOwnedBalls() === 0 &&
-      this.cashYen < MACHINE_CONFIG.packPriceYen
+      this.getTotalOwnedBalls() < MACHINE_CONFIG.minBet &&
+      !this.canClaimDailyFreeBalls() &&
+      !this.canExchangeCard(1)
     );
   }
 
@@ -462,7 +584,6 @@ export class RoundRules {
     return lanes;
   }
 
-  /** Backward-compatible alias; multiplier rolling is strictly independent of bet count. */
   public generateLanesForBet(_bet?: number): LaneLightState[] {
     return this.generateLanes();
   }

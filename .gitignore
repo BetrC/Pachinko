@@ -3,7 +3,9 @@ node_modules/
 
 # Build output
 dist/
+dist-wx/
 dist-ssr/
+project.private.config.json
 
 # Logs
 *.log

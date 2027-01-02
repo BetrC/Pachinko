@@ -1,4 +1,9 @@
-import type { BallMaterialKind } from '../config/machineConfig';
+import type {
+  BallMaterialKind,
+  BallSkinId,
+  CabinetThemeId,
+  PlungerSkinId,
+} from '../config/machineConfig';
 
 export type RoundPhase =
   | 'IDLE'
@@ -18,6 +23,26 @@ export interface LaneLightState {
   tier: LaneTier;
 }
 
+export interface EquippedSkins {
+  ball: BallSkinId;
+  plunger: PlungerSkinId;
+  cabinet: CabinetThemeId;
+}
+
+export interface PersistedPlayerData {
+  basketBalls: number;
+  cards: number;
+  dailyScore: number;
+  totalScore: number;
+  lastDailyDate: string;
+  dailyClaimsUsed: number;
+  ownedSkins: string[];
+  equippedSkins: EquippedSkins;
+  bestSinglePayout: number;
+  bestCombo: number;
+  peakBasketBalls: number;
+}
+
 export interface RoundOutcome {
   roundId: number;
   bet: number;
@@ -26,6 +51,7 @@ export interface RoundOutcome {
   multiplier: number;
   tier: LaneTier;
   payout: number;
+  cardsAwarded: number;
   comboAfter: number;
 }
 
@@ -34,8 +60,7 @@ export interface SessionStats {
   totalWins: number;
   totalBetBalls: number;
   totalWonBalls: number;
-  packsBought: number;
-  cashSpentYen: number;
+  totalCardsEarned: number;
   currentCombo: number;
   bestCombo: number;
   bestSinglePayout: number;
@@ -53,17 +78,24 @@ export interface MachineSnapshot {
   dramaticSlowMo: boolean;
   autoContinue: boolean;
   muted: boolean;
+  bgmEnabled: boolean;
+  vibrationEnabled: boolean;
   volume: number;
 
-  /** Economy — strictly separated into Own Basket vs Lower Payout Tray */
-  cashYen: number;
+  /** Economy — Own Basket, Lower Payout Tray, Permanent 弹珠卡 & Daily Supply */
   basketBalls: number;
   inFunnelBalls: number;
   payoutTrayBalls: number;
   pendingPayoutBalls: number;
-  netProfitYen: number;
+  cards: number;
+  dailyScore: number;
+  totalScore: number;
+  dailyClaimsLeft: number;
+  canClaimDailyFree: boolean;
+  ownedSkins: string[];
+  equippedSkins: EquippedSkins;
 
-  /** Current round — unlimited staged feeding in Feeder Slot */
+  /** Current round — min 5 bet, locked multipliers after START */
   stagedBetBalls: number;
   activeBet: number;
   ladderLevel: number;

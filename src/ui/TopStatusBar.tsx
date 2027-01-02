@@ -7,8 +7,8 @@ interface TopStatusBarProps {
   onToggleMaterial: () => void;
   onToggleCamera: () => void;
   onToggleMute: () => void;
-  onBuyPack: () => void;
-  onCheatAddBalls: () => void;
+  onClaimDailyFree: () => void;
+  onExchangeCard: () => void;
   onOpenSettings: () => void;
   onEndSession: () => void;
 }
@@ -23,17 +23,14 @@ export function TopStatusBar({
   onToggleMaterial,
   onToggleCamera,
   onToggleMute,
-  onBuyPack,
-  onCheatAddBalls,
+  onClaimDailyFree,
+  onExchangeCard,
   onOpenSettings,
   onEndSession,
 }: TopStatusBarProps) {
   const [helpOpen, setHelpOpen] = useState(false);
 
-  const canBuyPack =
-    snapshot.cashYen >= MACHINE_CONFIG.packPriceYen &&
-    (snapshot.phase === 'IDLE' || snapshot.phase === 'ROUND_MISS');
-  const lowBalls = snapshot.basketBalls === 0 && snapshot.payoutTrayBalls === 0 && canBuyPack;
+  const lowBalls = snapshot.canClaimDailyFree;
 
   return (
     <>
@@ -88,24 +85,21 @@ export function TopStatusBar({
         <button
           type="button"
           className={`d2-icon-btn ${lowBalls ? 'd2-icon-pulse' : ''}`}
-          disabled={!canBuyPack}
-          onClick={onBuyPack}
-          title={`¥${MACHINE_CONFIG.packPriceYen} 购买 ${MACHINE_CONFIG.packBallCount} 颗珠放入左篮`}
+          disabled={!snapshot.canClaimDailyFree}
+          onClick={onClaimDailyFree}
+          title={`每日免费补给：低于200珠可领 +${MACHINE_CONFIG.dailyFreeBalls} 珠（今日余 ${snapshot.dailyClaimsLeft} 次）`}
         >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <circle cx="12" cy="12" r="8" />
-            <path d="M12 8v8m-3-5h6m-6 2.5h6" strokeLinecap="round" />
-          </svg>
+          🎁
         </button>
 
-        {/* Dedicated +25 Cheat Button -> cascades 25 steel balls straight into the lower payout zone! */}
         <button
           type="button"
           className="d2-icon-btn d2-cheat-btn"
-          onClick={onCheatAddBalls}
-          title="作弊按键：出珠区直接狂吐 +25 颗钢珠（快捷键 C）"
+          disabled={snapshot.cards < 1}
+          onClick={onExchangeCard}
+          title={`弹珠卡兑换：1 张弹珠卡换 ${MACHINE_CONFIG.cardExchangeRate} 珠（当前 ${snapshot.cards} 张）`}
         >
-          +25
+          🃏{snapshot.cards}
         </button>
 
         <button type="button" className="d2-icon-btn" onClick={onEndSession} title="今日结算小票">

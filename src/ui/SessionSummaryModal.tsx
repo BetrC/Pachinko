@@ -1,4 +1,4 @@
-import { MACHINE_CONFIG, PRIZE_MILESTONES } from '../config/machineConfig';
+import { PRIZE_MILESTONES } from '../config/machineConfig';
 import type { MachineSnapshot } from '../core/types';
 
 interface SessionSummaryModalProps {
@@ -8,12 +8,11 @@ interface SessionSummaryModalProps {
   onClose?: () => void;
 }
 
-function getArcadeVerdict(profitYen: number, bestCombo: number): string {
-  if (profitYen >= 80) return '🔥 弹珠店老板已连夜报警！今晚绝对的天选之子！';
-  if (profitYen >= 20) return '🎉 手感火热！净赚一笔，够请朋友喝两杯奶茶！';
-  if (profitYen >= 0) return '😊 稳中带赚，全身而退，控杆技术颇有大师风范！';
-  if (bestCombo >= 3) return '✨ 虽然没回本，但打出过连中名场面，值回票价！';
-  return '🎮 电玩城重在解压！记好弹簧手感，明天带 ¥100 再来翻盘！';
+function getArcadeVerdict(dailyScore: number, bestCombo: number): string {
+  if (dailyScore >= 500) return '🔥 绝对的天选之子！今日得分遥遥领先好友榜！';
+  if (dailyScore >= 150) return '🎉 手感火热！出珠如瀑布，弹珠卡拿到手软！';
+  if (bestCombo >= 3) return '✨ 打出精彩连中名场面，控杆技术颇有大师风范！';
+  return '🎮 欢乐弹珠球重在解压！记好弹簧手感，明天再领 200 珠继续冲榜！';
 }
 
 export function SessionSummaryModal({
@@ -25,35 +24,30 @@ export function SessionSummaryModal({
   const { stats } = snapshot;
   const winRate =
     stats.totalRounds > 0 ? ((stats.totalWins / stats.totalRounds) * 100).toFixed(1) : '0.0';
-  const profit = snapshot.netProfitYen;
 
   return (
     <div className="modal-backdrop">
-      <div className="receipt-card" role="dialog" aria-modal="true" aria-label="今日电玩城结算单">
+      <div className="receipt-card" role="dialog" aria-modal="true" aria-label="欢乐弹珠球战绩单">
         <div className="receipt-header">
-          <div className="receipt-stamp">{isBankrupt ? '本场珠尽' : '离场结算'}</div>
-          <h2>🧾 好运连连 · 今日结算单</h2>
-          <p className="receipt-sub">商场实体打弹珠机 · 模拟账本</p>
+          <div className="receipt-stamp">{isBankrupt ? '珠数不足' : '战绩汇总'}</div>
+          <h2>🏆 欢乐弹珠球 · 今日战绩</h2>
+          <p className="receipt-sub">每日免费 200 珠 · 单次获珠 ≥25 出 1 张弹珠卡</p>
         </div>
 
         <div className="receipt-divider" />
 
         <div className="receipt-rows">
           <div className="r-row">
-            <span>进场携带零花钱</span>
-            <strong>¥{MACHINE_CONFIG.startingCashYen.toFixed(1)}</strong>
+            <span>当前持有弹珠</span>
+            <strong>{snapshot.basketBalls + snapshot.payoutTrayBalls + snapshot.stagedBetBalls} 珠</strong>
           </div>
           <div className="r-row">
-            <span>累计购珠花费（{stats.packsBought} 篮）</span>
-            <strong>¥{stats.cashSpentYen.toFixed(1)}</strong>
+            <span>永久弹珠卡</span>
+            <strong>🃏 {snapshot.cards} 张（累计获得 {stats.totalCardsEarned} 张）</strong>
           </div>
-          <div className="r-row">
-            <span>当前剩余现金 / 总持珠</span>
-            <strong>¥{snapshot.cashYen} / {snapshot.basketBalls + snapshot.payoutTrayBalls + snapshot.stagedBetBalls} 珠</strong>
-          </div>
-          <div className={`r-row r-profit ${profit >= 0 ? 'profit-pos' : 'profit-neg'}`}>
-            <span>今日净盈亏（含珠折算）</span>
-            <strong>{profit >= 0 ? `+¥${profit.toFixed(1)}` : `-¥${Math.abs(profit).toFixed(1)}`}</strong>
+          <div className="r-row r-profit profit-pos">
+            <span>今日得分 / 历史总分</span>
+            <strong>{snapshot.dailyScore} / {snapshot.totalScore}</strong>
           </div>
         </div>
 
@@ -93,11 +87,11 @@ export function SessionSummaryModal({
           </div>
         </div>
 
-        <p className="receipt-verdict">{getArcadeVerdict(profit, stats.bestCombo)}</p>
+        <p className="receipt-verdict">{getArcadeVerdict(snapshot.dailyScore, stats.bestCombo)}</p>
 
         <div className="receipt-actions">
           <button type="button" className="primary-cta cta-bet" onClick={onStartNewDay}>
-            🌅 新的一天（重新带 ¥100 进场）
+            🌅 重置并领取 200 弹珠
           </button>
           {!isBankrupt && onClose && (
             <button type="button" className="secondary-btn" onClick={onClose}>

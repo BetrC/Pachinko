@@ -1,4 +1,17 @@
 export type BallMaterialKind = 'steel' | 'ceramic';
+export type BallSkinId = 'steel' | 'ceramic' | 'gold' | 'crystal';
+export type PlungerSkinId = 'chrome' | 'gold' | 'cyber';
+export type CabinetThemeId = 'classic' | 'neon' | 'gold';
+export type SkinCategory = 'ball' | 'plunger' | 'cabinet';
+
+export interface SkinCatalogItem {
+  id: string;
+  category: SkinCategory;
+  key: BallSkinId | PlungerSkinId | CabinetThemeId;
+  name: string;
+  priceCards: number;
+  accentHex: number;
+}
 
 export interface BallMaterialSpec {
   id: BallMaterialKind;
@@ -49,14 +62,14 @@ export const MACHINE_CONFIG = {
   plungerMinCommitRatio: 0.12,
   plungerNoiseRatio: 0.015,
 
-  /** Mall economy (Rule A: authentic pocket money + unlimited ball feeding from basket) */
-  startingCashYen: 100,
-  packPriceYen: 20,
-  packBallCount: 25,
-  cheatBallCount: 25,
-  /** Approximate yuan value per ball for session profit calculation */
-  yenPerBall: 20 / 25,
-  minBet: 1,
+  /** WeChat Mini Game casual economy: daily 200 free balls (max 1/day, auto-granted on first login if < 200), min 5 bet, permanent 弹珠卡 currency */
+  dailyFreeBalls: 200,
+  dailyExtraClaimLimit: 1,
+  minBet: 5,
+  /** Single-round win payout >= 25 balls awards 1 permanent 弹珠卡 */
+  cardRewardMinPayout: 25,
+  /** 1 弹珠卡 exchanges for 20 balls */
+  cardExchangeRate: 25,
 
   /** Timing (seconds) */
   betSpinDuration: 0.95,
@@ -105,10 +118,23 @@ export const FIXED_LANE_PAYOUT_RULE: FixedLanePayoutRule = {
   rainbowChance: 0.05,
 };
 
+export const SKIN_CATALOG: ReadonlyArray<SkinCatalogItem> = [
+  { id: 'ball:steel', category: 'ball', key: 'steel', name: '亮面钢珠', priceCards: 0, accentHex: 0xe2e8f0 },
+  { id: 'ball:ceramic', category: 'ball', key: 'ceramic', name: '经典白珠', priceCards: 0, accentHex: 0xfff8eb },
+  { id: 'ball:gold', category: 'ball', key: 'gold', name: '鎏金弹珠', priceCards: 3, accentHex: 0xffd43b },
+  { id: 'ball:crystal', category: 'ball', key: 'crystal', name: '霓虹水晶珠', priceCards: 5, accentHex: 0x66e3ff },
+  { id: 'plunger:chrome', category: 'plunger', key: 'chrome', name: '原厂金属杆', priceCards: 0, accentHex: 0xcbd5e1 },
+  { id: 'plunger:gold', category: 'plunger', key: 'gold', name: '鎏金拉杆', priceCards: 3, accentHex: 0xffb703 },
+  { id: 'plunger:cyber', category: 'plunger', key: 'cyber', name: '赛博紫光杆', priceCards: 5, accentHex: 0xc084fc },
+  { id: 'cabinet:classic', category: 'cabinet', key: 'classic', name: '原版经典机台', priceCards: 0, accentHex: 0xea5e1e },
+  { id: 'cabinet:neon', category: 'cabinet', key: 'neon', name: '午夜霓虹灯效', priceCards: 4, accentHex: 0x22d3ee },
+  { id: 'cabinet:gold', category: 'cabinet', key: 'gold', name: '鎏金典藏灯效', priceCards: 6, accentHex: 0xffd43b },
+];
+
 export const PRIZE_MILESTONES: ReadonlyArray<PrizeMilestone> = [
-  { id: 'sticker', name: '好运贴纸', icon: '🎟️', requiredPeakBalls: 40 },
-  { id: 'gacha', name: '商场扭蛋', icon: '🫧', requiredPeakBalls: 70 },
-  { id: 'hedgehog', name: '刺猬挂件', icon: '🦔', requiredPeakBalls: 120 },
-  { id: 'plush', name: '大号公仔', icon: '🧸', requiredPeakBalls: 200 },
-  { id: 'trophy', name: '黄金弹珠王', icon: '🏆', requiredPeakBalls: 350 },
+  { id: 'sticker', name: '新手达人', icon: '🎟️', requiredPeakBalls: 260 },
+  { id: 'gacha', name: '连中高手', icon: '🫧', requiredPeakBalls: 400 },
+  { id: 'hedgehog', name: '弹珠收藏家', icon: '🦔', requiredPeakBalls: 650 },
+  { id: 'plush', name: '百珠大师', icon: '🧸', requiredPeakBalls: 1000 },
+  { id: 'trophy', name: '欢乐弹珠王', icon: '🏆', requiredPeakBalls: 2000 },
 ];

@@ -6,6 +6,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { BoardLayout } from '../config/boardLayout';
 import { MACHINE_CONFIG, type BallMaterialKind } from '../config/machineConfig';
+import type { EquippedSkins } from '../core/types';
 import { createIndustrialStudioEnvironment, type LoadedPachinkoAssets } from './assetLoader';
 import { BasketAndTray } from './basketAndTray';
 import { HandsController } from './handsController';
@@ -13,6 +14,13 @@ import { JuiceEffects } from './juiceEffects';
 import { PlayfieldMesh } from './playfieldMesh';
 
 export type CameraMode = 'seated' | 'topdown';
+
+export interface SceneManagerOptions {
+  canvas?: HTMLCanvasElement;
+  renderer?: THREE.WebGLRenderer;
+  isWeChatMiniGame?: boolean;
+  onPostRender?: (renderer: THREE.WebGLRenderer) => void;
+}
 
 export type InteractiveHit =
   | { kind: 'plunger' }
@@ -52,9 +60,12 @@ export class SceneManager {
   private neonDeskLightRight!: THREE.PointLight;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
-  private readonly resizeObserver: ResizeObserver;
+  private readonly resizeObserver: ResizeObserver | null = null;
+  private readonly isWeChatMiniGame: boolean;
+  private readonly onPostRender?: (renderer: THREE.WebGLRenderer) => void;
 
   private cameraMode: CameraMode = 'seated';
+  private lobbyMode = false;
   private aspectRatio = 16 / 9;
   private viewportW = 1600;
   private viewportH = 900;
@@ -86,9 +97,18 @@ export class SceneManager {
   private readonly tmpUp = new THREE.Vector3();
   private readonly tmpDelta = new THREE.Vector3();
 
-  constructor(container: HTMLElement, layout: BoardLayout, assets: LoadedPachinkoAssets) {
+  constructor(
+    container: HTMLElement,
+    layout: BoardLayout,
+    assets: LoadedPachinkoAssets,
+    options?: SceneManagerOptions,
+  ) {
     this.container = container;
+    this.isWeChatMiniGame = Boolean(options?.isWeChatMiniGame);
+    this.lobbyMode = this.isWeChatMiniGame;
+    this.onPostRender = options?.onPostRender;
     this.isMobileDevice =
+      this.isWeChatMiniGame ||
       (typeof window !== 'undefined' &&
         (window.matchMedia?.('(pointer: coarse)').matches ||
           Math.min(window.innerWidth, window.innerHeight) <= 768)) ||
@@ -100,19 +120,24 @@ export class SceneManager {
     this.viewportW = initW;
     this.viewportH = initH;
     this.aspectRatio = initW / initH;
-    const dpr = Math.min(window.devicePixelRatio, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
+    this.renderer =
+      options?.renderer ??
+      new THREE.WebGLRenderer({
+        canvas: options?.canvas,
+        antialias: true,
+        powerPreference: 'high-performance',
+      });
     this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(initW, initH);
+    this.renderer.setSize(initW, initH, !this.isWeChatMiniGame);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.94;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.appendChild(this.renderer.domElement);
+    if (!options?.canvas && !options?.renderer && typeof container.appendChild === 'function') {
+      container.appendChild(this.renderer.domElement);
+    }
 
     const maxAnisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
 
@@ -132,6 +157,9 @@ export class SceneManager {
     this.playfield = new PlayfieldMesh(layout, assets, maxAnisotropy);
     this.basketAndTray = new BasketAndTray(layout, assets);
     this.hands = new HandsController(layout, assets);
+    if (this.lobbyMode) {
+      this.hands.group.visible = false;
+    }
     this.juice = new JuiceEffects();
 
     this.machineGroup.add(this.playfield.group);
@@ -172,14 +200,16 @@ export class SceneManager {
     this.composer.setSize(initW, initH);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.28, 0.38, 1.55);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.19, 0.32, 1.85);
     this.composer.addPass(bloomPass);
     this.composer.addPass(new OutputPass());
 
     this.updateCameraForAspect(initW, initH);
 
-    this.resizeObserver = new ResizeObserver(() => this.handleResize());
-    this.resizeObserver.observe(container);
+    if (!this.isWeChatMiniGame && typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(container);
+    }
   }
 
   private buildStudioStageAndLights(): void {
@@ -205,7 +235,7 @@ export class SceneManager {
     const ambient = new THREE.HemisphereLight(0xffe9cc, 0x120e0b, 0.28);
     this.scene.add(ambient);
 
-    const keySpot = new THREE.SpotLight(0xffe6c2, 2.95, 240, Math.PI * 0.30, 0.62, 0);
+    const keySpot = new THREE.SpotLight(0xffe6c2, 2.25, 240, Math.PI * 0.34, 0.85, 0);
     keySpot.position.set(28, 56, 46);
     keySpot.target.position.set(-2, -1.0, 2);
     keySpot.castShadow = true;
@@ -219,7 +249,7 @@ export class SceneManager {
     this.scene.add(keySpot);
     this.scene.add(keySpot.target);
 
-    const canopyAreaLight = new THREE.RectAreaLight(0xffd89c, 1.85, 30, 4.0);
+    const canopyAreaLight = new THREE.RectAreaLight(0xffd89c, 1.15, 30, 4.0);
     canopyAreaLight.position.set(0, 14.5, -24.5);
     canopyAreaLight.lookAt(0, -1.0, 4.0);
     this.scene.add(canopyAreaLight);
@@ -465,6 +495,7 @@ export class SceneManager {
       this.basketAndTray.startButtonHitMesh,
       this.basketAndTray.feed5HitMesh,
       this.basketAndTray.feederHitMesh,
+      this.basketAndTray.collectPromptSprite,
       this.basketAndTray.payoutTrayHitMesh,
       this.basketAndTray.basketHitMesh,
     ];
@@ -476,9 +507,37 @@ export class SceneManager {
     if (first === this.basketAndTray.startButtonHitMesh) return { kind: 'start' };
     if (first === this.basketAndTray.feed5HitMesh) return { kind: 'feed5' };
     if (first === this.basketAndTray.feederHitMesh) return { kind: 'feeder' };
-    if (first === this.basketAndTray.payoutTrayHitMesh) return { kind: 'payoutTray' };
+    if (
+      first === this.basketAndTray.payoutTrayHitMesh ||
+      first === this.basketAndTray.collectPromptSprite
+    ) {
+      return { kind: 'payoutTray' };
+    }
     if (first === this.basketAndTray.basketHitMesh) return { kind: 'basket' };
     return null;
+  }
+
+  public setLobbyMode(enabled: boolean): void {
+    this.lobbyMode = enabled;
+    this.hands.group.visible = !enabled;
+  }
+
+  public isLobbyMode(): boolean {
+    return this.lobbyMode;
+  }
+
+  public applyEquippedSkins(skins: EquippedSkins): void {
+    const baseMat: BallMaterialKind = skins.ball === 'ceramic' ? 'ceramic' : 'steel';
+    this.setBallMaterial(baseMat);
+
+    // Subtle emissive / tint accents for unlockable skins without altering classic original look
+    if (skins.cabinet === 'neon') {
+      this.scene.background = new THREE.Color(0x070914);
+    } else if (skins.cabinet === 'gold') {
+      this.scene.background = new THREE.Color(0x110d06);
+    } else {
+      this.scene.background = new THREE.Color(0x090807);
+    }
   }
 
   private isPortraitMobileLayout(): boolean {
@@ -487,6 +546,10 @@ export class SceneManager {
 
   private getPortraitSafeInsetsPx(): { top: number; bottom: number } {
     if (!this.isPortraitMobileLayout()) return { top: 0, bottom: 0 };
+    if (this.isWeChatMiniGame) {
+      // Shift machine downward to fill the bottom area cleanly while giving top capsule breathing room
+      return { top: 120, bottom: 0 };
+    }
     // Matches the compact top horizontal toolbar (~46px) & bottom thumb dock (~96px)
     return { top: 52, bottom: 100 };
   }
@@ -508,12 +571,12 @@ export class SceneManager {
 
     this.machineGroup.updateMatrixWorld(true);
 
-    // Smoothly adjust pitch for tall upright V3 cabinet on portrait phones (46° fills ~86-90% of screen height!)
+    // Smoothly adjust pitch for tall upright V3 cabinet on portrait phones (38° makes the headboard much more upright & direct!)
     const portraitBlend = THREE.MathUtils.clamp((1.05 - this.aspectRatio) / 0.42, 0, 1);
     const elevDeg =
       this.cameraMode === 'seated'
-        ? THREE.MathUtils.lerp(32, 46, portraitBlend)
-        : THREE.MathUtils.lerp(62, 68, portraitBlend);
+        ? THREE.MathUtils.lerp(30, 38, portraitBlend)
+        : THREE.MathUtils.lerp(60, 66, portraitBlend);
     const elevRad = THREE.MathUtils.degToRad(elevDeg);
 
     // Camera basis vectors looking from (0, sin, cos) toward target
@@ -572,7 +635,15 @@ export class SceneManager {
   public renderFrame(dt: number, timeSec: number): void {
     const desiredPos = new THREE.Vector3();
     const desiredTarget = new THREE.Vector3();
-    this.computeResponsiveCameraPose(desiredPos, desiredTarget);
+    if (this.lobbyMode) {
+      // Cinematic 3/4 exterior hero showcase angle for the 3D Lobby view
+      const swayX = Math.sin(timeSec * 0.42) * 14.0;
+      const swayY = Math.cos(timeSec * 0.31) * 3.5;
+      desiredPos.set(30.0 + swayX, 56.0 + swayY, 134.0);
+      desiredTarget.set(0.0, 2.0, 2.0);
+    } else {
+      this.computeResponsiveCameraPose(desiredPos, desiredTarget);
+    }
 
     if (this.dramaticZoom > 0 && this.cameraMode === 'seated') {
       const zoomScale = this.aspectRatio < 0.85 ? 0.45 : 1.0;
@@ -595,9 +666,16 @@ export class SceneManager {
     );
     this.camera.lookAt(this.currentCamTarget);
 
+    this.playfield.cardDispenser.update(dt, timeSec);
     this.basketAndTray.update(dt, timeSec);
     this.juice.update(dt, timeSec);
     this.composer.render();
+    if (this.onPostRender) {
+      const prevAutoClear = this.renderer.autoClear;
+      this.renderer.autoClear = false;
+      this.onPostRender(this.renderer);
+      this.renderer.autoClear = prevAutoClear;
+    }
   }
 
   private updateCameraForAspect(w: number, h: number): void {
@@ -649,11 +727,11 @@ export class SceneManager {
   }
 
   public dispose(): void {
-    this.resizeObserver.disconnect();
+    this.resizeObserver?.disconnect();
     this.envTex.dispose();
     this.composer.dispose();
     this.renderer.dispose();
-    if (this.renderer.domElement.parentElement === this.container) {
+    if (!this.isWeChatMiniGame && this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }
   }

@@ -68,8 +68,8 @@ export function App() {
               engine.setCameraMode(snapshot.cameraMode === 'seated' ? 'topdown' : 'seated')
             }
             onToggleMute={() => engine.setMuted(!snapshot.muted)}
-            onBuyPack={() => engine.buyBallPack()}
-            onCheatAddBalls={() => engine.triggerCheatPayout25()}
+            onClaimDailyFree={() => engine.claimDailyFreeBalls()}
+            onExchangeCard={() => engine.exchangeCardForBalls(1)}
             onOpenSettings={() => setSettingsOpen(true)}
             onEndSession={() => setManualReceiptOpen(true)}
           />
@@ -83,7 +83,8 @@ export function App() {
             onConfirmStart={() => engine.confirmStartRound()}
             onSkipPayout={() => engine.skipPendingPayout()}
             onCollectPayout={() => engine.collectPayoutTray()}
-            onBuyPack={() => engine.buyBallPack()}
+            onClaimDailyFree={() => engine.claimDailyFreeBalls()}
+            onExchangeCard={() => engine.exchangeCardForBalls(1)}
             onBeginCharge={() => engine.beginButtonCharge()}
             onReleaseCharge={() => engine.releaseButtonCharge()}
           />

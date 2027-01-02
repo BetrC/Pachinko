@@ -19,6 +19,7 @@ export interface PerimeterNeonState {
 import type { LiveBallState } from '../physics/world';
 import type { LoadedPachinkoAssets } from './assetLoader';
 import { createPlayfieldCompositeTexture } from './boardArtTexture';
+import { CardDispenser3D } from './cardDispenser';
 import { HeadboardDisplay, type HeadboardDisplayData } from './headboardDisplay';
 import {
   createBrushedMetalMap,
@@ -63,6 +64,7 @@ const IDENTITY_Q = new THREE.Quaternion();
 export class PlayfieldMesh {
   public readonly group = new THREE.Group();
   public readonly plungerHitMesh: THREE.Mesh;
+  public readonly cardDispenser: CardDispenser3D;
   public readonly headboard: HeadboardDisplay;
 
   private readonly layout: BoardLayout;
@@ -130,6 +132,9 @@ export class PlayfieldMesh {
     this.headboard = new HeadboardDisplay(boardW, layout.topApexY, maxAnisotropy);
     this.group.add(this.headboard.mesh);
 
+    this.cardDispenser = new CardDispenser3D(layout.topApexY);
+    this.group.add(this.cardDispenser.group);
+
     this.pinFlashIntensity = new Float32Array(layout.pins.length);
     this.pinHeadMesh = this.buildInstancedBlenderPins(assets, shadowTex);
     this.buildSatinSilverSlotLights();
@@ -143,6 +148,40 @@ export class PlayfieldMesh {
 
     const cabinetRoot = assets.cabinet.scene.clone(true);
     cabinetRoot.rotation.x = Math.PI / 2;
+
+    // Physically elongate the lower front control deck downward from its own top edge (minZ in glTF space)
+    // by +24% (~1.8cm) without shifting its top edge or overlapping the lower payout tray!
+    const deckStretchNames = new Set([
+      'FrontConsoleMainDeck',
+      'FrontConsoleUnderSlab',
+      'FrontConsoleLeftBlock',
+      'FeederModulePlate',
+    ]);
+    const lowerShiftNames = new Set([
+      'PayoutTrayDish',
+      'PayoutTrayDish_InnerPad',
+      'LowerSpoutFrame',
+      'LowerSpoutMouth',
+      'PayoutSpoutLED',
+      'NeonTrayGlow',
+      'NeonFrontLeft',
+      'NeonFrontRight',
+    ]);
+    cabinetRoot.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && deckStretchNames.has(obj.name)) {
+        obj.geometry = obj.geometry.clone();
+        obj.geometry.computeBoundingBox();
+        const bb = obj.geometry.boundingBox;
+        if (bb) {
+          const minZ = bb.min.z;
+          obj.geometry.translate(0, 0, -minZ);
+          obj.geometry.scale(1, 1, 1.24);
+          obj.geometry.translate(0, 0, minZ);
+        }
+      } else if (lowerShiftNames.has(obj.name)) {
+        obj.position.z += 1.85;
+      }
+    });
 
     cabinetRoot.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
@@ -386,11 +425,11 @@ export class PlayfieldMesh {
         metalness: 0.05,
         toneMapped: false,
       });
-      const topLedMesh = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.96, 1.12, 0.24), topLedMat);
-      topLedMesh.position.set(slot.xCenter, slot.yTop - 0.72, 0.26);
+      const topLedMesh = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.96, 0.32, 0.22), topLedMat);
+      topLedMesh.position.set(slot.xCenter, slot.yTop - 0.28, 0.26);
       this.group.add(topLedMesh);
 
-      // 2. Rich colored light wash flooding down the visible satin silver channel floor
+      // 2. Subtle colored light wash spilling gently onto the silver channel floor
       const glowWashMat = new THREE.MeshBasicMaterial({
         map: washGradTex,
         color: 0xffffff,
@@ -399,20 +438,20 @@ export class PlayfieldMesh {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const glowWash = new THREE.Mesh(new THREE.PlaneGeometry(slotW * 0.98, slotH * 0.78), glowWashMat);
-      glowWash.position.set(slot.xCenter, slot.yTop - 3.9, 0.22);
+      const glowWash = new THREE.Mesh(new THREE.PlaneGeometry(slotW * 0.96, slotH * 0.36), glowWashMat);
+      glowWash.position.set(slot.xCenter, slot.yTop - 2.0, 0.22);
       this.group.add(glowWash);
 
-      // 3. Oversized high-contrast multiplier badge placed cleanly in the UNOBSTRUCTED upper-middle window!
+      // 3. Clean unified horizontal multiplier badge right below the thin LED bar!
       const numCanvas = document.createElement('canvas');
-      numCanvas.width = 224;
+      numCanvas.width = 256;
       numCanvas.height = 160;
       const numTex = new THREE.CanvasTexture(numCanvas);
       numTex.colorSpace = THREE.SRGBColorSpace;
       numTex.anisotropy = 8;
 
       const numMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(slotW * 0.96, slotW * 0.68),
+        new THREE.PlaneGeometry(slotW * 1.06, slotW * 0.78),
         new THREE.MeshBasicMaterial({
           map: numTex,
           transparent: true,
@@ -420,7 +459,7 @@ export class PlayfieldMesh {
           toneMapped: false,
         }),
       );
-      numMesh.position.set(slot.xCenter, slot.yTop - 2.65, 0.26);
+      numMesh.position.set(slot.xCenter, slot.yTop - 1.68, 0.28);
       this.group.add(numMesh);
 
       this.slots.push({
@@ -893,12 +932,18 @@ export class PlayfieldMesh {
         visual.topLedMat.emissiveIntensity = (isWinner ? 2.6 : 1.95) * pulse;
         visual.glowWashMat.color.setHex(0xffb703);
         visual.glowWashMat.opacity = isWinner ? 0.82 : 0.54;
+      } else if (lane.multiplier <= 1) {
+        visual.topLedMat.color.setHex(0x164e63);
+        visual.topLedMat.emissive.setHex(0x38bdf8);
+        visual.topLedMat.emissiveIntensity = (isWinner ? 2.4 : 1.55) * pulse;
+        visual.glowWashMat.color.setHex(0x38bdf8);
+        visual.glowWashMat.opacity = isWinner ? 0.65 : 0.32;
       } else {
         visual.topLedMat.color.setHex(0x881428);
         visual.topLedMat.emissive.setHex(0xff385c);
-        visual.topLedMat.emissiveIntensity = (isWinner ? 2.6 : 1.85) * pulse;
+        visual.topLedMat.emissiveIntensity = (isWinner ? 2.5 : 1.75) * pulse;
         visual.glowWashMat.color.setHex(0xff4769);
-        visual.glowWashMat.opacity = isWinner ? 0.78 : 0.48;
+        visual.glowWashMat.opacity = isWinner ? 0.72 : 0.38;
       }
 
       this.updateSlotNumeral(visual, `×${lane.multiplier}`, lane.tier);

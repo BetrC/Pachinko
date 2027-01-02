@@ -67,10 +67,11 @@ const BASIN_HOLE_R = 0.98;
 const BASKET_CX = -14.8;
 const BASKET_CY = -32.55;
 const TRAY_CX = 0.0;
-const TRAY_CY = -39.9;
-const START_BTN_X = 12.8;
-const FEED1_BTN_X = 2.0;
-const FEED5_BTN_X = 5.5;
+const TRAY_CY = -42.0;
+const START_BTN_X = 15.65;
+const FEED1_BTN_X = 1.75;
+const FEED5_BTN_X = 5.85;
+const DECK_BET_OLED_X = 10.75;
 
 const TEMP_MAT4 = new THREE.Matrix4();
 const TEMP_POS = new THREE.Vector3();
@@ -159,10 +160,16 @@ export class BasketAndTray {
   private tickerPopAnim = 0;
   private payoutLightFlash = 0;
 
-  private readonly collectPromptSprite: THREE.Sprite;
+  public readonly collectPromptSprite: THREE.Sprite;
   private readonly collectPromptCanvas: HTMLCanvasElement;
   private readonly collectPromptTex: THREE.CanvasTexture;
   private lastCollectPromptCount = -1;
+
+  private readonly deckBetCanvas: HTMLCanvasElement;
+  private readonly deckBetTex: THREE.CanvasTexture;
+  private lastDeckBetSig = '';
+  private activeBetBalls = 0;
+  private inLobbyMode = false;
 
   private readonly steelMat: THREE.MeshPhysicalMaterial;
   private readonly ceramicMat: THREE.MeshPhysicalMaterial;
@@ -237,6 +244,11 @@ export class BasketAndTray {
     this.collectPromptSprite = prompt.sprite;
     this.collectPromptCanvas = prompt.canvas;
     this.collectPromptTex = prompt.tex;
+
+    const deckBet = this.buildDeckBetOled(deckY);
+    this.deckBetCanvas = deckBet.canvas;
+    this.deckBetTex = deckBet.tex;
+    this.redrawDeckBetOled();
   }
 
   public setFunnelBallEnteredHandler(handler: () => void): void {
@@ -269,7 +281,7 @@ export class BasketAndTray {
       capHex: number,
       emissiveHex: number,
     ): THREE.MeshStandardMaterial => {
-      const scale = 0.78;
+      const scale = 1.16;
       const btnUnit = assets.buttonUnit.scene.clone(true);
       const bezel = btnUnit.getObjectByName('ButtonBezel');
       const cap = btnUnit.getObjectByName('ButtonCap');
@@ -277,14 +289,15 @@ export class BasketAndTray {
         throw new Error('button_unit.glb is missing ButtonBezel or ButtonCap');
       }
 
+      const btnY = deckY - 0.95;
       const bezelWrap = new THREE.Group();
-      bezelWrap.position.set(bx, deckY, this.deckBtnBaseZ);
+      bezelWrap.position.set(bx, btnY, this.deckBtnBaseZ);
       bezelWrap.scale.setScalar(scale);
       bezelWrap.rotation.x = Math.PI / 2;
       bezelWrap.add(bezel);
       this.apronGroup.add(bezelWrap);
 
-      capGroup.position.set(bx, deckY, this.deckBtnBaseZ);
+      capGroup.position.set(bx, btnY, this.deckBtnBaseZ);
       capGroup.scale.setScalar(scale);
 
       const capRot = new THREE.Group();
@@ -322,21 +335,21 @@ export class BasketAndTray {
     const feed1CapMat = mountTactileButton(FEED1_BTN_X, this.feed1CapGroup, '+1', '放珠', 0xdcd5c9, 0xe8b566);
     const feed5CapMat = mountTactileButton(FEED5_BTN_X, this.feed5CapGroup, '+5', '连投', 0xe8c789, 0xe88a33);
 
-    // Wide invisible hit box covering BOTH the sloped rectangular basin AND the "+1 放珠" button
+    // Wide invisible hit box covering BOTH the sloped rectangular basin AND the "+1 放珠" button (expanded downward for easier tapping!)
     const feederHit = new THREE.Mesh(
-      new THREE.BoxGeometry(12.2, 5.4, 2.8),
+      new THREE.BoxGeometry(12.6, 8.2, 2.8),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
-    feederHit.position.set(-2.9, deckY, 4.1);
+    feederHit.position.set(-2.9, deckY - 1.1, 4.1);
     this.apronGroup.add(feederHit);
 
-    // Dedicated hit box for the "+5 连投" button
+    // Dedicated hit box for the "+5 连投" button (enlarged for comfortable mobile tapping)
     const feed5Hit = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.65, 1.65, 2.4, 18),
+      new THREE.CylinderGeometry(2.5, 2.5, 2.4, 18),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     feed5Hit.rotation.x = Math.PI / 2;
-    feed5Hit.position.set(FEED5_BTN_X, deckY, 4.2);
+    feed5Hit.position.set(FEED5_BTN_X, deckY - 0.95, 4.2);
     this.apronGroup.add(feed5Hit);
 
     return { feed1CapMat, feed5CapMat, feederHit, feed5Hit };
@@ -409,7 +422,8 @@ export class BasketAndTray {
     assets: LoadedPachinkoAssets,
   ): { capMat: THREE.MeshStandardMaterial; hitMesh: THREE.Mesh } {
     const bx = START_BTN_X;
-    const scale = 1.20;
+    const by = deckY - 0.95;
+    const scale = 1.66;
 
     const btnUnit = assets.buttonUnit.scene.clone(true);
     const bezel = btnUnit.getObjectByName('ButtonBezel');
@@ -419,13 +433,13 @@ export class BasketAndTray {
     }
 
     const bezelWrap = new THREE.Group();
-    bezelWrap.position.set(bx, deckY, this.startBaseZ);
+    bezelWrap.position.set(bx, by, this.startBaseZ);
     bezelWrap.scale.setScalar(scale);
     bezelWrap.rotation.x = Math.PI / 2;
     bezelWrap.add(bezel);
     this.apronGroup.add(bezelWrap);
 
-    this.startCapGroup.position.set(bx, deckY, this.startBaseZ);
+    this.startCapGroup.position.set(bx, by, this.startBaseZ);
     this.startCapGroup.scale.setScalar(scale);
 
     const capRot = new THREE.Group();
@@ -456,7 +470,7 @@ export class BasketAndTray {
     this.startCapGroup.add(labelPlate);
 
     const hitMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.25, 2.25, 2.0, 18),
+      new THREE.CylinderGeometry(3.3, 3.3, 2.2, 18),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     hitMesh.rotation.x = Math.PI / 2;
@@ -523,11 +537,12 @@ export class BasketAndTray {
   }
 
   private buildPayoutTrayHit(): THREE.Mesh {
+    // Generous hitbox covering the full lower payout tray, steel ball mound, AND floating "点击下盘收珠入篮" prompt
     const hitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(17.8, 7.4, 4.6),
+      new THREE.BoxGeometry(21.0, 9.2, 6.8),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
-    hitMesh.position.set(TRAY_CX, TRAY_CY, -0.5);
+    hitMesh.position.set(TRAY_CX, TRAY_CY - 1.0, 1.0);
     this.apronGroup.add(hitMesh);
     return hitMesh;
   }
@@ -711,8 +726,8 @@ export class BasketAndTray {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffe066';
-    ctx.font = '900 36px "Microsoft YaHei", "Segoe UI", sans-serif';
-    ctx.fillText(`点击下盘收珠入篮 (+${count} 珠 · E)`, w / 2, h / 2 + 2);
+    ctx.font = '900 38px "Microsoft YaHei", "Segoe UI", sans-serif';
+    ctx.fillText(`点击下盘收珠入篮 (+${count} 珠)`, w / 2, h / 2 + 2);
     ctx.restore();
 
     this.collectPromptTex.needsUpdate = true;
@@ -774,10 +789,94 @@ export class BasketAndTray {
     for (const cb of this.collectArcBalls) cb.mesh.material = mat;
   }
 
-  public setState(phase: RoundPhase, stagedBetBalls: number, inFunnelCount: number): void {
+  private buildDeckBetOled(deckY: number): {
+    canvas: HTMLCanvasElement;
+    tex: THREE.CanvasTexture;
+  } {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 192;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.15, 4.55),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }),
+    );
+    plate.position.set(DECK_BET_OLED_X, deckY - 0.95, 3.60);
+    this.apronGroup.add(plate);
+    return { canvas, tex };
+  }
+
+  private redrawDeckBetOled(): void {
+    const displayBet = this.activeBetBalls > 0 ? this.activeBetBalls : this.stagedBetBalls;
+    const totalQueued = displayBet + this.inFunnelCount;
+    const sig = `${this.currentPhase}|${displayBet}|${this.inFunnelCount}`;
+    if (sig === this.lastDeckBetSig) return;
+    this.lastDeckBetSig = sig;
+
+    const ctx = this.deckBetCanvas.getContext('2d')!;
+    const w = this.deckBetCanvas.width;
+    const h = this.deckBetCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const ready = totalQueued >= MACHINE_CONFIG.minBet;
+    ctx.save();
+    ctx.fillStyle = '#090b10';
+    ctx.strokeStyle = ready ? 'rgba(81, 207, 102, 0.9)' : 'rgba(255, 169, 77, 0.72)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(8, 8, w - 16, h - 16, 24);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '900 30px "Microsoft YaHei", sans-serif';
+    ctx.fillText('已投珠数', w / 2, 42);
+
+    const valStr = displayBet < 10 ? `0${displayBet}` : String(displayBet);
+    ctx.font = '900 80px "Consolas", monospace';
+    ctx.fillStyle = ready ? '#51cf66' : '#ff922b';
+    ctx.fillText(valStr, w / 2, 106);
+
+    const sub =
+      this.inFunnelCount > 0
+        ? `滚入中 +${this.inFunnelCount}`
+        : this.activeBetBalls > 0
+          ? '本局已锁注'
+          : ready
+            ? '可点开始!'
+            : `还差 ${MACHINE_CONFIG.minBet - totalQueued} 珠`;
+    ctx.font = '800 26px "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = this.inFunnelCount > 0 ? '#66e3ff' : ready ? '#8ce99a' : '#ffc078';
+    ctx.fillText(sub, w / 2, 158);
+    ctx.restore();
+
+    this.deckBetTex.needsUpdate = true;
+  }
+
+  public setLobbyMode(inLobby: boolean): void {
+    this.inLobbyMode = inLobby;
+    if (inLobby) {
+      this.collectPromptSprite.visible = false;
+      this.tickerSprite.visible = false;
+    }
+  }
+
+  public setState(
+    phase: RoundPhase,
+    stagedBetBalls: number,
+    inFunnelCount: number,
+    activeBetBalls = 0,
+  ): void {
     this.currentPhase = phase;
     this.stagedBetBalls = stagedBetBalls;
     this.inFunnelCount = inFunnelCount;
+    this.activeBetBalls = activeBetBalls;
+    this.redrawDeckBetOled();
   }
 
   public getFeederIntakeFlash(): number {
@@ -1231,16 +1330,21 @@ export class BasketAndTray {
     this.startCapGroup.position.z = this.startBaseZ - Math.sin(this.startPressAnim * Math.PI) * 0.36;
 
     const readyToStart =
-      canFeed && this.stagedBetBalls + this.inFunnelCount >= 1;
+      canFeed &&
+      (this.currentPhase === 'IDLE' || this.currentPhase === 'ROUND_MISS') &&
+      this.stagedBetBalls + this.inFunnelCount >= MACHINE_CONFIG.minBet;
     if (readyToStart) {
-      const breathe = 0.76 + 0.24 * Math.sin(timeSec * 5.0);
-      this.startCapMat.color.setHex(0xf2d99d);
-      this.startCapMat.emissive.setHex(0xff7e1c);
-      this.startCapMat.emissiveIntensity = 0.52 * breathe;
+      // Eye-catching marquee color-wave glow when >= 5 balls are staged and START is ready!
+      const wave = 0.5 + 0.5 * Math.sin(timeSec * 8.5);
+      const hue = 0.06 + 0.08 * Math.sin(timeSec * 4.2); // warm orange <-> golden yellow marquee pulse
+      this.startCapMat.color.setHex(0xfff0c2);
+      this.startCapMat.emissive.setHSL(hue, 0.96, 0.52);
+      this.startCapMat.emissiveIntensity = 0.42 + wave * 0.52;
     } else {
-      this.startCapMat.color.setHex(0xc4b59f);
-      this.startCapMat.emissive.setHex(0x6b320c);
-      this.startCapMat.emissiveIntensity = 0.08;
+      // Clearly greyed-out disabled state when fewer than 5 balls are staged (or round already active)
+      this.startCapMat.color.setHex(0x6b707a);
+      this.startCapMat.emissive.setHex(0x14161a);
+      this.startCapMat.emissiveIntensity = 0.03;
     }
 
     // 3. Step real 3D sloped rectangular feeder basin physics!
@@ -1400,33 +1504,35 @@ export class BasketAndTray {
       } else {
         this.payoutSpoutLight.color.setHex(0xffd066);
       }
-      this.payoutSpoutLight.intensity = 22 + this.payoutLightFlash * 28;
+      // Soft golden spotlight inside the catch tray without blowing out specular glare on the copper apron!
+      this.payoutSpoutLight.intensity = 7.5 + this.payoutLightFlash * 8.5;
     } else if (this.payoutTrayLogicalCount > 0) {
       const pulse = 0.75 + 0.25 * Math.sin(timeSec * 4.2);
       this.payoutSpoutLight.color.setHex(0xffc857);
-      this.payoutSpoutLight.intensity = 10 * pulse;
+      this.payoutSpoutLight.intensity = 4.5 * pulse;
     } else {
       this.payoutSpoutLight.color.setHex(0xffb84d);
-      this.payoutSpoutLight.intensity = 3.5;
+      this.payoutSpoutLight.intensity = 2.0;
     }
 
-    // 9. Elastic live floating payout counter right above lower payout tray
+    // 9. Elastic live floating payout counter centered cleanly above the lower payout catch tray (zero overlap with START/OLED!)
     if (this.tickerVisibleTimer > 0) {
       this.tickerVisibleTimer = Math.max(0, this.tickerVisibleTimer - dt);
       if (this.tickerPopAnim > 0) {
         this.tickerPopAnim = Math.max(0, this.tickerPopAnim - dt * 7.5);
       }
-      const popScale = 1.0 + Math.sin(this.tickerPopAnim * Math.PI) * 0.20;
+      const popScale = 1.0 + Math.sin(this.tickerPopAnim * Math.PI) * 0.16;
       const fade = this.tickerVisibleTimer < 0.35 ? this.tickerVisibleTimer / 0.35 : 1.0;
-      const floatZ = 2.65 + (1 - fade) * 1.4;
-      this.tickerSprite.position.set(11.6, -33.2, floatZ);
-      this.tickerSprite.scale.set(9.6 * popScale, 3.6 * popScale, 1);
+      const floatZ = 2.1 + (1 - fade) * 1.2;
+      this.tickerSprite.position.set(TRAY_CX, TRAY_CY - 0.6, floatZ);
+      this.tickerSprite.scale.set(8.4 * popScale, 3.1 * popScale, 1);
       this.tickerSprite.material.opacity = fade;
-      this.tickerSprite.visible = this.tickerVisibleTimer > 0.01;
+      this.tickerSprite.visible = !this.inLobbyMode && this.tickerVisibleTimer > 0.01;
     }
 
-    // 10. Floating "Click to scoop reward balls" pill when payout finished & balls wait in lower tray
+    // 10. Floating "Click to scoop reward balls" pill when payout finished & balls wait in lower tray (hidden in Lobby!)
     const showCollectPrompt =
+      !this.inLobbyMode &&
       this.payoutTrayLogicalCount > 0 &&
       !isPaying &&
       this.tickerVisibleTimer <= 0.15;
@@ -1437,7 +1543,7 @@ export class BasketAndTray {
         this.redrawCollectPrompt(this.payoutTrayLogicalCount);
       }
       const bob = Math.sin(timeSec * 4.5) * 0.28;
-      this.collectPromptSprite.position.set(0.8, -34.0, 2.35 + bob);
+      this.collectPromptSprite.position.set(TRAY_CX, TRAY_CY - 0.2, 2.1 + bob);
     }
   }
 }

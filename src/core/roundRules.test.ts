@@ -3,130 +3,115 @@ import { FIXED_LANE_PAYOUT_RULE, MACHINE_CONFIG } from '../config/machineConfig'
 import { createRng } from './rng';
 import { RoundRules } from './roundRules';
 
-describe('RoundRules — Unlimited feeding, separate payout tray & mall economy', () => {
-  it('starts with initial bought pack (25 balls) in basket and ¥80 cash, empty payout tray', () => {
-    const rules = new RoundRules(createRng(42));
-    expect(rules.basketBalls).toBe(MACHINE_CONFIG.packBallCount);
+describe('RoundRules — 欢乐弹珠球 daily 200 balls, minBet=5, 弹珠卡 & skins', () => {
+  it('starts with 200 daily free balls in basket, 0 弹珠卡, and enforces minBet = 5', () => {
+    const rules = new RoundRules(createRng(42), '2027-01-02');
+    expect(rules.basketBalls).toBe(MACHINE_CONFIG.dailyFreeBalls);
+    expect(rules.basketBalls).toBe(200);
+    expect(rules.cards).toBe(0);
     expect(rules.payoutTrayBalls).toBe(0);
-    expect(rules.stagedBetBalls).toBe(0);
-    expect(rules.cashYen).toBe(MACHINE_CONFIG.startingCashYen - MACHINE_CONFIG.packPriceYen);
-    expect(rules.getNetProfitYen()).toBe(0);
     expect(rules.phase).toBe('IDLE');
+
+    // Feeding fewer than 5 balls cannot start
+    expect(rules.feedBatchBalls(4)).toBe(4);
+    expect(rules.canConfirmStart()).toBe(false);
+    expect(rules.confirmStartRound()).toBe(false);
+
+    // Feeding 1 more reaches minBet=5 -> can start!
+    expect(rules.feedOneBall()).toBe(true);
+    expect(rules.canConfirmStart()).toBe(true);
+    expect(rules.confirmStartRound()).toBe(true);
+    expect(rules.activeBet).toBe(5);
   });
 
-  it('supports unlimited ball feeding with ladder progression and bankrupts cleanly when exhausted', () => {
-    const rules = new RoundRules(createRng(101));
-    // Buy 4 more packs -> 125 balls, ¥0 cash
-    for (let i = 0; i < 4; i++) {
-      expect(rules.buyBallPack()).toBe(true);
-    }
-    expect(rules.cashYen).toBe(0);
-    expect(rules.buyBallPack()).toBe(false);
-
-    // Feed 25 balls in one single round (way above old 5-ball cap!)
+  it('awards 1 permanent 弹珠卡 when single-round payout >= 25 balls, exchanges 1 弹珠卡 for 20 balls, and unlocks skins', () => {
+    const rules = new RoundRules(createRng(777), '2027-01-02');
+    // Feed 25 balls so ANY lit lane (even ×1) pays >= 25 balls -> guaranteed 1 弹珠卡!
     expect(rules.feedBatchBalls(25)).toBe(25);
-    expect(rules.stagedBetBalls).toBe(25);
     expect(rules.confirmStartRound()).toBe(true);
-    const litCount = rules.lanes.filter((l) => l.lit).length;
-    expect(litCount).toBeGreaterThanOrEqual(FIXED_LANE_PAYOUT_RULE.minLitLaneCount);
-    expect(litCount).toBeLessThanOrEqual(FIXED_LANE_PAYOUT_RULE.maxLitLaneCount);
-
-    // Lose the round
-    rules.finishBetSpin();
-    rules.markBallLaunched();
-    const unlit = rules.lanes.find((l) => !l.lit)!;
-    rules.resolveSlotLanding(unlit.index);
-    expect(rules.basketBalls).toBe(100);
-
-    // Feed remaining 100 balls all-in and lose
-    expect(rules.feedBatchBalls(100)).toBe(100);
-    expect(rules.confirmStartRound()).toBe(true);
-    rules.finishBetSpin();
-    rules.markBallLaunched();
-    rules.resolveSlotLanding(rules.lanes.find((l) => !l.lit)!.index);
-
-    expect(rules.basketBalls).toBe(0);
-    expect(rules.payoutTrayBalls).toBe(0);
-    expect(rules.phase).toBe('SESSION_OVER');
-    expect(rules.isBankrupt()).toBe(true);
-
-    // Cheat button queues +25 balls directly into the payout dispenser and revives session
-    expect(rules.queueCheatPayoutBalls(25)).toBe(25);
-    expect(rules.phase).toBe('IDLE');
-    while (rules.dispenseOnePayoutBall()) {
-      // drain payout queue into separate tray
-    }
-    expect(rules.payoutTrayBalls).toBe(25);
-    expect(rules.basketBalls).toBe(0);
-    expect(rules.collectPayoutTrayBalls()).toBe(25);
-    expect(rules.basketBalls).toBe(25);
-    expect(rules.payoutTrayBalls).toBe(0);
-  });
-
-  it('dispenses winning balls into separate payout tray before scooping into own basket', () => {
-    const rules = new RoundRules(createRng(777));
-    const initialBalls = rules.basketBalls;
-
-    expect(rules.feedBatchBalls(8)).toBe(8);
-    expect(rules.stagedBetBalls).toBe(8);
-    expect(rules.basketBalls).toBe(initialBalls - 8);
-    expect(rules.confirmStartRound()).toBe(true);
-
     rules.finishBetSpin();
     rules.markBallLaunched();
 
     const winningLane = rules.lanes.find((l) => l.lit)!;
     const outcome = rules.resolveSlotLanding(winningLane.index);
     expect(outcome.won).toBe(true);
-    expect(outcome.payout).toBe(8 * winningLane.multiplier);
-    expect(rules.pendingPayoutBalls).toBe(outcome.payout);
-    expect(rules.phase).toBe('PAYOUT_WIN');
+    expect(outcome.payout).toBe(25 * winningLane.multiplier);
+    expect(outcome.payout).toBeGreaterThanOrEqual(MACHINE_CONFIG.cardRewardMinPayout);
+    const expectedCards = Math.floor(outcome.payout / MACHINE_CONFIG.cardRewardMinPayout);
+    expect(outcome.cardsAwarded).toBe(expectedCards);
+    expect(outcome.cardsAwarded).toBeGreaterThanOrEqual(1);
+    expect(rules.cards).toBe(expectedCards);
+    expect(rules.dailyScore).toBe(outcome.payout);
+    expect(rules.totalScore).toBe(outcome.payout);
 
-    let dispensed = 0;
-    while (rules.dispenseOnePayoutBall()) {
-      dispensed += 1;
-    }
-    expect(dispensed).toBe(outcome.payout);
-    // Still in separate lower payout tray, NOT yet in own basket!
+    // Dispense all into lower tray then collect
+    expect(rules.dispenseAllPayoutBalls()).toBe(outcome.payout);
     expect(rules.payoutTrayBalls).toBe(outcome.payout);
-    expect(rules.basketBalls).toBe(initialBalls - 8);
-    expect(rules.phase).toBe('IDLE');
-
-    // Scoop reward balls from lower payout tray into own left basket
     expect(rules.collectPayoutTrayBalls()).toBe(outcome.payout);
-    expect(rules.payoutTrayBalls).toBe(0);
-    expect(rules.basketBalls).toBe(initialBalls - 8 + outcome.payout);
+
+    // Exchange 1 弹珠卡 -> +25 balls
+    const beforeExchange = rules.basketBalls;
+    expect(rules.exchangeCardForBalls(1)).toBe(25);
+    expect(rules.cards).toBe(expectedCards - 1);
+    expect(rules.basketBalls).toBe(beforeExchange + 25);
+
+    // Drain remaining cards to 0 to test 0-card skin guard
+    if (rules.cards > 0) {
+      rules.exchangeCardForBalls(rules.cards);
+    }
+    expect(rules.cards).toBe(0);
+
+    // Cannot buy a 3-card skin with 0 cards
+    expect(rules.buyOrEquipSkin('ball:gold')).toBe(false);
+    // Grant 3 cards via persisted state import and buy skin
+    rules.importPersistedState({ ...rules.exportPersistedState(), cards: 3 }, '2027-01-02');
+    expect(rules.buyOrEquipSkin('ball:gold')).toBe(true);
+    expect(rules.cards).toBe(0);
+    expect(rules.ownedSkins).toContain('ball:gold');
+    expect(rules.equippedSkins.ball).toBe('gold');
   });
 
-  it('tracks sloped-basin in-funnel balls and increments stagedBetBalls only as each ball drops through the hole', () => {
-    const rules = new RoundRules(createRng(88));
-    const startBalls = rules.basketBalls;
-    expect(rules.tossIntoFunnel(5)).toBe(5);
-    expect(rules.basketBalls).toBe(startBalls - 5);
-    expect(rules.inFunnelBalls).toBe(5);
-    expect(rules.stagedBetBalls).toBe(0);
-    expect(rules.getTotalOwnedBalls()).toBe(startBalls);
+  it('allows max 1 daily free refill and auto-grants on first login of a new day only when below 200 balls', () => {
+    // Fresh player starts at 0 < 200 -> first login on 2027-01-02 auto-grants 200 and consumes today's 1 claim
+    const rules = new RoundRules(createRng(101), '2027-01-02');
+    expect(rules.basketBalls).toBe(200);
+    expect(rules.getDailyClaimsLeft()).toBe(0);
+    expect(rules.canClaimDailyFreeBalls()).toBe(false);
 
-    // 3 balls physically drop through the hole -> stagedBetBalls ticks 1 -> 2 -> 3
-    for (let i = 1; i <= 3; i++) {
-      expect(rules.commitOneFunnelBall()).toBe(true);
-      expect(rules.stagedBetBalls).toBe(i);
-      expect(rules.inFunnelBalls).toBe(5 - i);
-    }
-
-    // Pressing START early flushes remaining 2 funnel balls cleanly with zero ball loss
+    // Spend 10 balls -> 190 < 200, still 0 claims left today
+    expect(rules.feedBatchBalls(10)).toBe(10);
     expect(rules.confirmStartRound()).toBe(true);
-    expect(rules.inFunnelBalls).toBe(0);
-    expect(rules.stagedBetBalls).toBe(0);
-    expect(rules.activeBet).toBe(5);
+    rules.finishBetSpin();
+    rules.markBallLaunched();
+    rules.resolveSlotLanding(rules.lanes.find((l) => !l.lit)!.index);
+    expect(rules.basketBalls).toBe(190);
+    expect(rules.canClaimDailyFreeBalls()).toBe(false);
+
+    // Next day (2027-01-03) with 190 < 200 -> auto-grants +200 (390) and uses 2027-01-03's 1 claim
+    expect(rules.checkAndGrantDailyLoginBalls('2027-01-03')).toBe(200);
+    expect(rules.basketBalls).toBe(390);
+    expect(rules.dailyScore).toBe(0);
+    expect(rules.getDailyClaimsLeft()).toBe(0);
+
+    // Following day (2027-01-04) with 390 >= 200 -> does NOT auto-grant; preserves 1 manual claim for later!
+    expect(rules.checkAndGrantDailyLoginBalls('2027-01-04')).toBe(0);
+    expect(rules.basketBalls).toBe(390);
+    expect(rules.getDailyClaimsLeft()).toBe(1);
+
+    // Drop below 200 manually -> now can claim today's 1 free refill!
+    rules.basketBalls = 100;
+    expect(rules.canClaimDailyFreeBalls()).toBe(true);
+    expect(rules.claimDailyFreeBalls()).toBe(200);
+    expect(rules.basketBalls).toBe(300);
+    expect(rules.getDailyClaimsLeft()).toBe(0);
   });
 
   it('locks lanes & multipliers once START is pressed, even if player feeds more balls before launch', () => {
-    const rules = new RoundRules(createRng(314));
+    const rules = new RoundRules(createRng(314), '2027-01-02');
     const startBalls = rules.basketBalls;
 
-    // Start with 1 ball -> lanes & multipliers are locked immediately on START
-    expect(rules.feedOneBall()).toBe(true);
+    // Start with minBet=5 balls -> lanes & multipliers are locked immediately on START
+    expect(rules.feedBatchBalls(5)).toBe(5);
     expect(rules.confirmStartRound()).toBe(true);
     expect(rules.phase).toBe('BET_SPINNING');
     const lockedLanesSnapshot = structuredClone(rules.lanes);
@@ -136,7 +121,7 @@ describe('RoundRules — Unlimited feeding, separate payout tray & mall economy'
     expect(rules.tossIntoFunnel(2)).toBe(2);
     expect(rules.commitOneFunnelBall()).toBe(true);
     expect(rules.commitOneFunnelBall()).toBe(true);
-    expect(rules.activeBet).toBe(3);
+    expect(rules.activeBet).toBe(7);
     expect(rules.lanes).toEqual(lockedLanesSnapshot);
     expect(rules.getLadderLevel()).toBe(lockedLadderLevel);
 
@@ -147,37 +132,34 @@ describe('RoundRules — Unlimited feeding, separate payout tray & mall economy'
     for (let i = 0; i < 10; i++) {
       expect(rules.commitOneFunnelBall()).toBe(true);
     }
-    expect(rules.activeBet).toBe(13);
+    expect(rules.activeBet).toBe(17);
     expect(rules.lanes).toEqual(lockedLanesSnapshot);
     expect(rules.getLadderLevel()).toBe(lockedLadderLevel);
-    expect(rules.basketBalls).toBe(startBalls - 13);
+    expect(rules.basketBalls).toBe(startBalls - 17);
 
-    // Launch ball, then pre-feed 2 balls during BALL_IN_PLAY -> queued cleanly into stagedBetBalls for next round!
+    // Launch ball, then pre-feed 5 balls during BALL_IN_PLAY -> queued cleanly into stagedBetBalls for next round!
     rules.markBallLaunched();
-    expect(rules.tossIntoFunnel(2)).toBe(2);
-    expect(rules.commitOneFunnelBall()).toBe(true);
-    expect(rules.commitOneFunnelBall()).toBe(true);
-    expect(rules.activeBet).toBe(13);
-    expect(rules.stagedBetBalls).toBe(2);
+    expect(rules.tossIntoFunnel(5)).toBe(5);
+    for (let i = 0; i < 5; i++) {
+      expect(rules.commitOneFunnelBall()).toBe(true);
+    }
+    expect(rules.activeBet).toBe(17);
+    expect(rules.stagedBetBalls).toBe(5);
 
-    // Resolve win -> exact payout = activeBet * multiplier (zero extra ball!)
+    // Resolve win -> exact payout = activeBet * multiplier
     const litLane = rules.lanes.find((l) => l.lit)!;
     const outcome = rules.resolveSlotLanding(litLane.index);
-    expect(outcome.payout).toBe(13 * litLane.multiplier);
-    const dispensed = rules.dispenseAllPayoutBalls();
-    expect(dispensed).toBe(13 * litLane.multiplier);
-    expect(rules.payoutTrayBalls).toBe(13 * litLane.multiplier);
+    expect(outcome.payout).toBe(17 * litLane.multiplier);
+    expect(rules.dispenseAllPayoutBalls()).toBe(17 * litLane.multiplier);
+    expect(rules.payoutTrayBalls).toBe(17 * litLane.multiplier);
     expect(rules.phase).toBe('IDLE');
-    // Pre-staged next round balls remain intact!
-    expect(rules.stagedBetBalls).toBe(2);
+    expect(rules.stagedBetBalls).toBe(5);
   });
 
   it('dispenses 3,000+ reward balls cleanly via batch dispensing and instant skip', () => {
-    const rules = new RoundRules(createRng(999));
-    rules.queueCheatPayoutBalls(3000);
-    expect(rules.pendingPayoutBalls).toBe(3000);
+    const rules = new RoundRules(createRng(999), '2027-01-02');
+    rules.pendingPayoutBalls = 3000;
 
-    // Dispense in batches of 75
     let totalDispensed = 0;
     for (let i = 0; i < 10; i++) {
       totalDispensed += rules.dispensePayoutBalls(75);
@@ -186,18 +168,16 @@ describe('RoundRules — Unlimited feeding, separate payout tray & mall economy'
     expect(rules.pendingPayoutBalls).toBe(2250);
     expect(rules.payoutTrayBalls).toBe(750);
 
-    // Instant skip remaining 2250 balls
     expect(rules.dispenseAllPayoutBalls()).toBe(2250);
     expect(rules.pendingPayoutBalls).toBe(0);
     expect(rules.payoutTrayBalls).toBe(3000);
-    expect(rules.stats.unlockedPrizeIds.length).toBeGreaterThan(0);
   });
 
   it('uses unified bet-independent 4-5 lit lanes rule with balanced arcade RTP between 0.88 and 1.12', () => {
     const rng = createRng(2026);
-    const rules = new RoundRules(rng);
+    const rules = new RoundRules(rng, '2027-01-02');
 
-    for (const bet of [1, 5, 25, 100]) {
+    for (const bet of [5, 10, 25, 100]) {
       let totalIn = 0;
       let totalOut = 0;
       const rounds = 10_000;
